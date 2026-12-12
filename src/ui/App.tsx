@@ -109,7 +109,6 @@ function panelBody(panel: Panel) {
       {panel === 'eleven' && <ElevenPanel />}
       {panel === 'plugins' && <PluginPanel />}
       {panel === 'community' && <CommunityPanel />}
-      {panel === 'create' && <CreatePanel />}
       {panel === 'packs' && <PacksPanel />}
     </>
   );
@@ -135,7 +134,7 @@ export function Shell({ page }: { page?: Tab } = {}) {
   const windows = useStore((st) => st.windows);
   // Wide screens: the plugin panels float as windows instead of opening as a sheet (see the effect below).
   const floated = menuBar && isFloatPanel(panel);
-  const open = panel !== 'none' && !floated && panel !== pagePanel;
+  const open = panel !== 'none' && panel !== 'create' && !floated && panel !== pagePanel;
   const browserOpen = useStore((st) => st.browserOpen);
   const browser = menuBar && browserOpen;
   const wantedW = useStore((st) => st.browserW);
@@ -248,6 +247,13 @@ export function Shell({ page }: { page?: Tab } = {}) {
               {panelBody(panel)}
             </View>
           </View>
+        </View>
+      )}
+
+      {/* Create: a round menu around the plus icon, over everything but the toasts. */}
+      {panel === 'create' && (
+        <View style={[s.overlay, { top: 0, left: 0, right: 0, bottom: 0, zIndex: 40 }]} pointerEvents="box-none">
+          <CreatePanel />
         </View>
       )}
 

@@ -22,6 +22,7 @@ import { updateProject, setMetronome, getState } from '../lib/store';
 import { addMarker } from '../lib/markers';
 import { useAppDims, useSmall } from './hooks';
 import { Txt } from './kit';
+import { setCreateAnchor } from './CreatePanel';
 
 // The bar under the arrangement. Phone: two rows of big captioned buttons (Karl: "the tool buttons are too small"), the tools
 // of the moment on top (scrolling sideways when they do not fit), the views, undo and zoom below. Desktop: Live's look, square
@@ -116,11 +117,13 @@ function Glass({ children, style, radius = 28, handlers }: { children: ReactNode
 
 /** One icon of the glass tab bar: the open one sits in a lit pill, like iOS' tab bar. */
 function NavItem({ label, caption, icon, on, disabled, badge, center, onPress }: { label: string; caption: string; badge?: number; center?: boolean; icon: (color: string, size: number) => ReactNode; on?: boolean; disabled?: boolean; onPress: () => void }) {
+  const btn = useRef<View>(null);
+  const scale = useStore((st) => (Platform.OS === 'web' ? st.uiScale : 1));
   if (center) {
     // Create: the centre button, bigger and lime.
     return (
-      <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: !!on, disabled }} disabled={disabled} onPress={onPress} style={({ pressed }) => [s.nav, s.navCenter, pressed && { opacity: 0.7 }]}>
-        <View style={[s.createBtn, on && s.createOn]}>{icon(C.accentInk, 28)}</View>
+      <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: !!on, disabled }} disabled={disabled} onPress={on ? onPress : () => pressWithAnchor(btn, scale, onPress)} style={({ pressed }) => [s.nav, s.navCenter, pressed && { opacity: 0.7 }]}>
+        <View ref={btn} collapsable={false} style={[s.createBtn, on && s.createOn]}>{icon(C.accentInk, 28)}</View>
         <Txt numberOfLines={1} style={[s.navCap, { color: C.accent }]}>
           {caption}
         </Txt>
@@ -145,17 +148,37 @@ function NavItem({ label, caption, icon, on, disabled, badge, center, onPress }:
   );
 }
 
+/** The plus button reports its centre, so the round Create menu opens around it. */
+function pressWithAnchor(ref: { current: View | null }, scale: number, press: () => void) {
+  const v = ref.current;
+  if (!v || typeof v.measureInWindow !== 'function') return press();
+  let done = false;
+  const go = () => {
+    if (done) return;
+    done = true;
+    press();
+  };
+  v.measureInWindow((x, y, w, h) => {
+    if (w > 0 && h > 0) setCreateAnchor({ x: (x + w / 2) / scale, y: (y + h / 2) / scale });
+    go();
+  });
+  setTimeout(go, 120);
+}
+
 /** Desktop: one of the five main buttons, 44 px high, the lit one filled lime; Create is the lime one in the middle. */
 function DeskNavItem({ item, wide }: { item: { tab: Tab; label: string; caption: string; on: boolean; badge: number; icon: (c: string, z: number) => ReactNode; press: () => void }; wide: boolean }) {
   const hint = useContext(HintCtx);
   const create = item.tab === 'create';
+  const ref = useRef<View>(null);
+  const scale = useStore((st) => (Platform.OS === 'web' ? st.uiScale : 1));
   const color = create || item.on ? C.accentInk : C.text;
   return (
     <Pressable
+      ref={ref}
       accessibilityRole="button"
       accessibilityLabel={item.label}
       accessibilityState={{ selected: item.on }}
-      onPress={item.press}
+      onPress={create && !item.on ? () => pressWithAnchor(ref, scale, item.press) : item.press}
       onHoverIn={() => hint(item.label)}
       onHoverOut={() => hint(null)}
       style={(st) => [s.dNavItem, create && s.dNavCreate, item.on && !create && s.dOn, create && item.on && s.dNavCreateOn, (st as { hovered?: boolean }).hovered && !item.on && !create && s.dHover, st.pressed && s.dPressed]}
