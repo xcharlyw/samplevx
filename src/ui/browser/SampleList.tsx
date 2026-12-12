@@ -11,13 +11,14 @@ import { keysFit, sortSamples, type SortBy } from '../../lib/libraryFilter';
 import { CATEGORY_COLORS, KEYS } from '../../lib/project';
 import { deleteSample } from '../../lib/samples';
 import { downloadSample } from '../../lib/actions';
-import { getState, removeSamples, setSamples, toast, upsertSample, upsertSamples, useStore } from '../../lib/store';
+import { getState, removeSamples, setSamples, setState, toast, upsertSample, upsertSamples, useStore } from '../../lib/store';
 import { db } from '../../storage/db';
 import type { Sample, SampleType } from '../../types';
 import { confirmDestructive } from '../confirm';
 import { Check } from '../icons';
 import { Btn, Txt } from '../kit';
 import { openBrowserAt } from '../commands';
+import { StarterKitCard } from '../StarterKitCard';
 import { FolderBar, FolderPicker, FolderRows } from '../LibraryFolders';
 import { BrowserRow, RowAction, browserStyles } from './Row';
 import { useNav, type NavList } from './nav';
@@ -211,7 +212,12 @@ export function SampleList({ words, sel, setSel, nav, scope = 'library', path, s
           {!!clearSearch && words.length > 0 && <Btn small accessibilityLabel="Suche löschen" onPress={clearSearch} style={{ marginHorizontal: 10, alignSelf: 'flex-start' }}>Suche löschen</Btn>}
         </View>
       )}
-      {list.length === 0 && browsing && !samples.length && <Txt style={browserStyles.empty}>Noch keine Samples. Starte mit den eingebauten <Txt style={font(700)} onPress={() => openBrowserAt('drums')}>Drums</Txt> oder lade Samples vom Gerät hoch (Orte › Aufnahmen).</Txt>}
+      {list.length === 0 && browsing && !samples.length && (
+        <View>
+          <StarterKitCard onOpenPack={() => setState({ panel: 'packs' })} />
+          <Txt style={browserStyles.empty}>Oder lade eigene Samples vom Gerät hoch (Orte › Aufnahmen). Die eingebauten <Txt style={font(700)} onPress={() => openBrowserAt('drums')}>Synth-Drums</Txt> sind nur eine optionale Ebene.</Txt>
+        </View>
+      )}
 
       {list.map((x) => {
         const id = `s:${x.id}`;

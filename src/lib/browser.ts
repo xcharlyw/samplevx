@@ -26,7 +26,7 @@ export interface CatDef {
 const ALL_CATS: CatDef[] = [
   { id: 'samples', label: 'Samples', group: 'Kategorien', icon: '♪' },
   { id: 'sounds', label: 'Sounds', group: 'Kategorien', icon: '◆' },
-  { id: 'drums', label: 'Drums', group: 'Kategorien', icon: '▦' },
+  { id: 'drums', label: 'Synth-Drums', group: 'Kategorien', icon: '▦' },
   { id: 'fx', label: 'Audio-Effekte', group: 'Kategorien', icon: '≋' },
   { id: 'midifx', label: 'MIDI-Effekte', group: 'Kategorien', icon: '⋮' },
   { id: 'drive', label: 'Google Drive', group: 'Orte', icon: '☁' },

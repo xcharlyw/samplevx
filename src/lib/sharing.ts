@@ -106,7 +106,7 @@ export const communitySampleId = (id: string) => `community:${id}`;
 /** Samples that came from someone else's share are not shared on again. */
 export function isShareable(s: Sample): boolean {
   // Bought pack files are licensed to the buyer: never shared on.
-  return !s.id.startsWith('community:') && !s.id.startsWith('pack:');
+  return !s.id.startsWith('community:') && !s.id.startsWith('pack:') && !s.id.startsWith('starter:');
 }
 
 // ---------------- profiles & follows ----------------

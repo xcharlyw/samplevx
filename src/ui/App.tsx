@@ -9,6 +9,7 @@ import { engine } from '../audio/engine';
 import { preparePageAudio } from '../audio/pageAudio';
 import { C, font } from '../constants/theme';
 import { matchesKey } from '../lib/keymap';
+import { ensureStarterKit } from '../lib/starter';
 import { boot, dismissToast, getState, setBrowserW, setState, toast, useStore } from '../lib/store';
 import { getSession, useAuthReady, useSession } from '../lib/supabase';
 import { driveGrantedScope, driveLinked } from '../lib/drive';
@@ -383,6 +384,7 @@ export function App({ signedIn }: { signedIn?: ReactNode } = {}) {
     engine.onLoadFailed = (names, reason) => toast(`Kein Ton: ${names.slice(0, 2).join(', ')}${names.length > 2 ? ` +${names.length - 2}` : ''} nicht geladen (${reason})`, 'error');
     void Promise.all([boot(), getSession()]).then(async ([, s]) => {
       startSync();
+      ensureStarterKit();
       // Signed in without a Drive grant: the connect step is the next thing to do. A deep link below still wins.
       // an e-mail account has no Google, so no Drive step
       if (s && isEmailOnlyUser(s.user)) {
