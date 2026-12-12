@@ -175,7 +175,8 @@ async function bytesForUpload(sample: Sample): Promise<{ ok: true; bytes: ArrayB
 }
 
 async function syncSamples(dir: string, memory: StoredMemory, manual: boolean): Promise<{ synced: string[]; problems: SyncProblem[]; driveSizes: Map<string, number> }> {
-  const local = await db.getSamples();
+  // The Starter-Kit comes from the app itself on every device: never uploaded to Drive.
+  const local = (await db.getSamples()).filter((s) => !s.id.startsWith('starter:'));
   const remote = remoteEntries(await childrenOf(dir), 'sid');
   const plan = planSync(local.map((s) => ({ id: s.id, updatedAt: s.updatedAt ?? s.addedAt })), remote, asPlanMemory(memory, 'samples'));
   const synced = new Set(remote.map((r) => r.id));

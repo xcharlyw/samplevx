@@ -7,6 +7,7 @@ import { setState, toast, useStore } from '../lib/store';
 import { useSession } from '../lib/supabase';
 import { Btn, Chip, Section, Txt } from './kit';
 import { Sheet } from './Sheet';
+import { StarterKitCard } from './StarterKitCard';
 
 // Packs (issues #181, #186): the shop reads the catalogue and the owner list from Supabase, pays through Stripe on the web
 // (api/packs.ts) and unlocks owned packs into the library. The app never marks a pack as bought by itself: ownership comes from the server.
@@ -80,7 +81,10 @@ export function PacksPanel() {
         ) : pack ? (
           <PackDetail pack={pack} owned={owned.includes(pack.id)} signedIn={signedIn} stripe={stripe} orders={orders.filter((o) => o.packId === pack.id)} onBack={() => setOpen(null)} onChanged={reload} />
         ) : (
-          <ShopList packs={packs} owned={owned} onOpen={setOpen} />
+          <>
+            <StarterKitCard inPacks onOpenPack={packs.some((p) => p.id === 'drknss-vol1') ? () => setOpen('drknss-vol1') : undefined} />
+            <ShopList packs={packs} owned={owned} onOpen={setOpen} />
+          </>
         ))}
       {tab === 'mine' && (
         <>

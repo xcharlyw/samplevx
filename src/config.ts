@@ -22,6 +22,8 @@ export const VOICE_ENDPOINT = `${API_BASE}/voice`;
 export const STEMS_ENDPOINT = `${API_BASE}/stems`;
 /** Web Push for the community chats (POST after a message; GET = the VAPID public key). */
 export const PUSH_ENDPOINT = `${API_BASE}/push`;
+/** The Starter-Kit WAVs and manifest.json (public/starter). Native has no web origin, so it reads them from the live site. */
+export const STARTER_BASE = Platform.OS === 'web' ? '/starter' : 'https://loopvx-native.vercel.app/starter';
 /** The pack shop: Stripe checkout, owner-only file URLs, webhook (api/packs.ts). */
 export const PACKS_ENDPOINT = `${API_BASE}/packs`;
 /** Gemini arrangement planner (the key stays on the server). */

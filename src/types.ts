@@ -32,6 +32,8 @@ export interface Sample {
   duration?: number;
   /** Splice asset id when the sample was downloaded from Splice (its id is `splice:<uuid>`). */
   spliceId?: string;
+  /** Revision of a Starter-Kit file (`starter:` ids, manifest `rev`): a higher one in the manifest replaces the stored audio. */
+  starterRev?: number;
   /** Google Drive file id when the sample came from Drive. */
   driveId?: string;
   driveModified?: string;

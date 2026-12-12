@@ -403,13 +403,13 @@ const RAW_PRESETS: SoundPreset[] = [
     fx: { reverb: 0.35 },
   },
 
-  // ---------------- Drums (synthesized, on C3) ----------------
-  { id: 'kick-hard', name: 'Kick Hart', category: 'Drums', hint: 'Kurze, harte Kick', note: MID, synth: synth({ ...KICK_PRESET, decay: 0.32 }), fx: { drive: 0.45 } },
-  { id: 'kick-rumble', name: 'Kick Rumble', category: 'Drums', hint: 'Lange Kick mit tiefem Ausklang', note: MID, synth: synth({ ...KICK_PRESET, decay: 0.7 }), fx: { drive: 0.3 } },
-  { id: 'hat-closed', name: 'Hat zu', category: 'Drums', hint: 'Geschlossene Hi-Hat', note: MID, synth: synth({ ...NOISE_PRESET, cutoff: 8000, decay: 0.05 }) },
-  { id: 'hat-open', name: 'Hat offen', category: 'Drums', hint: 'Offene Hi-Hat', note: MID, synth: synth({ ...NOISE_PRESET, cutoff: 6500, decay: 0.28, release: 0.1 }) },
-  { id: 'kit-909', name: '909 Drum Machine', category: 'Drums', hint: 'Ganzes Kit auf Drum-Rack-Noten ab C1: Kick, Snare, Clap, Hats, Toms', note: 36, synth: synth({ ...KIT909_PRESET }), fx: { drive: 0.15 } },
-  { id: 'clap', name: 'Clap / Snare', category: 'Drums', hint: 'Rauschiger Clap', note: MID, synth: synth({ ...NOISE_PRESET, cutoff: 1800, resonance: 1.2, decay: 0.17 }), fx: { reverb: 0.2 } },
+  // ---------------- Drums (SYNTHESIZED, on C3): only an optional layer, named "Synth-…"; the Starter-Kit samples are the default drums (issue #187) ----------------
+  { id: 'kick-hard', name: 'Synth-Kick Hart', category: 'Drums', hint: 'Kurze, harte Kick', note: MID, synth: synth({ ...KICK_PRESET, decay: 0.32 }), fx: { drive: 0.45 } },
+  { id: 'kick-rumble', name: 'Synth-Kick Rumble', category: 'Drums', hint: 'Lange Kick mit tiefem Ausklang', note: MID, synth: synth({ ...KICK_PRESET, decay: 0.7 }), fx: { drive: 0.3 } },
+  { id: 'hat-closed', name: 'Synth-Hat zu', category: 'Drums', hint: 'Geschlossene Hi-Hat', note: MID, synth: synth({ ...NOISE_PRESET, cutoff: 8000, decay: 0.05 }) },
+  { id: 'hat-open', name: 'Synth-Hat offen', category: 'Drums', hint: 'Offene Hi-Hat', note: MID, synth: synth({ ...NOISE_PRESET, cutoff: 6500, decay: 0.28, release: 0.1 }) },
+  { id: 'kit-909', name: 'Synth-909 Drum Machine', category: 'Drums', hint: 'Ganzes Kit auf Drum-Rack-Noten ab C1: Kick, Snare, Clap, Hats, Toms', note: 36, synth: synth({ ...KIT909_PRESET }), fx: { drive: 0.15 } },
+  { id: 'clap', name: 'Synth-Clap / Snare', category: 'Drums', hint: 'Rauschiger Clap', note: MID, synth: synth({ ...NOISE_PRESET, cutoff: 1800, resonance: 1.2, decay: 0.17 }), fx: { reverb: 0.2 } },
   // ---------------- Wavetable sounds (Serum / Vital style: a table, its position and the mod matrix) ----------------
   {
     id: 'wt-screech',
@@ -935,9 +935,9 @@ export type InstrumentKind = 'synth' | 'sample' | 'kick' | 'noise' | 'kit' | 'ki
 export const INSTRUMENT_KINDS: { kind: InstrumentKind; title: string; sub: string }[] = [
   { kind: 'synth', title: 'Synth', sub: 'Oszillatoren' },
   { kind: 'sample', title: 'Sampler', sub: 'Dein Sample' },
-  { kind: 'kick', title: 'Kick', sub: 'Synthetisch' },
-  { kind: 'noise', title: 'Noise', sub: 'Hat · Snare' },
-  { kind: 'kit', title: '909', sub: 'Drum-Kit' },
+  { kind: 'kick', title: 'Synth-Kick', sub: 'Optionale Ebene' },
+  { kind: 'noise', title: 'Synth-Noise', sub: 'Hat · Snare, Ebene' },
+  { kind: 'kit', title: 'Synth-909', sub: 'Drum-Kit, Ebene' },
   { kind: 'kickbuilder', title: 'Kick Builder', sub: 'Attack · Body · Rumble' },
 ];
 export const instrumentKind = (wave: SynthSettings['wave']): InstrumentKind => (wave === 'sample' ? 'sample' : wave === 'kick' ? 'kick' : wave === 'noise' ? 'noise' : wave === 'kit909' ? 'kit' : wave === 'kickbuilder' ? 'kickbuilder' : 'synth');
