@@ -360,17 +360,17 @@ export async function handle(req: Request, env: McpEnv, f: Fetch = fetch, nowMs:
       const tool = TOOLS.find((t) => t.name === name);
       if (typeof name !== 'string' || !tool) return rpcError(msg.id, -32602, 'Unknown tool');
       if (isWriteTool(tool) && !canWrite) return insufficientScope(env);
+      // Read tools run while the grant is checked (one round trip less, a cold function timed out on slow clients); their answer is
+      // dropped when the grant turns out revoked. Write tools wait for the grant first, so a revoked grant never writes.
+      const run = (): Promise<unknown> => callTool(name, args, who.userId, env, f).catch(() => toolText('Internal error.', true));
+      const early = who.grantId && !isWriteTool(tool) ? run() : null;
       if (who.grantId) {
         // The access token lives 15 minutes, but a revoked grant ends it at once.
         const grant = await new Db(env, f).rest(`mcp_oauth_grants?id=eq.${who.grantId}&user_id=eq.${encodeURIComponent(who.userId)}&revoked_at=is.null&select=id&limit=1`);
         if (!grant) return new Response('Service unavailable', { status: 503 });
         if (!grant[0]) return unauthorized(env, true);
       }
-      try {
-        return reply({ jsonrpc: '2.0', id: msg.id, result: await callTool(name, args, who.userId, env, f) });
-      } catch {
-        return reply({ jsonrpc: '2.0', id: msg.id, result: toolText('Internal error.', true) });
-      }
+      return reply({ jsonrpc: '2.0', id: msg.id, result: await (early ?? run()) });
     }
     default:
       return rpcError(msg.id, -32601, 'Method not found');

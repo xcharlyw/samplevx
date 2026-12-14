@@ -15,7 +15,7 @@ SampleVX domain: **open question for Charly** (OAuth uses `https://loopvx-native
 
 ## Setup (once, by the owner)
 
-1. Run `supabase/mcp.sql` in the Supabase SQL editor (table `mcp_project_drafts`).
+1. **Manual SQL step:** run `supabase/mcp.sql` in the Supabase SQL editor (table `mcp_project_drafts`, the `data` / `updated_at` columns and the functions `mcp_drafts_list` / `mcp_draft_remove` the app uses to import). Idempotent; the same SQL is in `supabase/migrations/20261214120000_mcp_project_data.sql`.
 2. Make a long random token (e.g. `openssl rand -hex 32`; at least 32 characters) and the owner's Supabase user id (Auth → Users).
 3. `supabase secrets set SAMPLEVX_MCP_TOKEN=<token> SAMPLEVX_MCP_USER_ID=<user uuid>`
 4. `supabase functions deploy mcp --no-verify-jwt`
@@ -37,7 +37,9 @@ anon or service key and not a SoulVX token.
 
 Tool counts: read tools 4 (`list_projects`, `get_project`, `list_packs`, `community_profile`), write tools 3 (`create_project`, `build_project`, `write_midi`).
 Not possible with current data, said openly: the app's real projects live in the user's Google Drive (and on the device), not in the database. Reading
-them would need Google tokens, which this connector must not use. So "projects" here are drafts only; the app does not show them yet.
+them would need Google tokens, which this connector must not use. So "projects" here are drafts only. **App import (issue #197):** Projekte → section „Aus Claude (MCP)“ lists the signed-in user's drafts that hold a whole project; „Öffnen" saves it as a normal project (same id, so opening again after Claude changed it updates the same project; the app asks first when the local copy is newer), installs the Starter-Kit sounds it plays and opens it. Tracks, sampler sounds, drum patterns and MIDI notes arrive as built (the draft *is* the app's Project JSON). The app reads through two security-definer functions on `auth.uid()`; the table itself stays closed to the app's keys. Code: `src/lib/mcpDrafts.ts` (+ pure `mcpDraftShape.ts`, tested in `src/lib/mcpShape.test.ts`).
+
+**Cold start:** `initialize`, `ping` and `tools/list` touch no database. Read tools now run in parallel with the OAuth grant check (one round trip less); their answer is dropped when the grant is revoked. Write tools still check the grant first. The remaining first-call delay is the Edge Function's own cold start, which code cannot remove; if Muse still times out, check the function's region and keep-warm pings (not measured here).
 No delete, payment, ElevenLabs or Gemini tools.
 
 ## Data access and its limit
@@ -138,3 +140,7 @@ Deploy order: see the PR description. Both functions: `supabase functions deploy
 ## Later
 
 Directory listing material, AI generation tools only with cost limits, a user-scoped client + RLS instead of the service role.
+
+### Not tested live (app import)
+
+The two SQL functions were never run on the real Supabase; the import was only unit-tested (`projectFromDraft`) and type-checked, not clicked through in a browser or on an iPhone; the cold-start change is not timed; Starter-Kit sounds are still placeholders and nothing was heard.

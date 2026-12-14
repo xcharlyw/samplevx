@@ -4,6 +4,7 @@ import { buildProject, SAMPLER_SETTINGS, STARTER } from '../../supabase/function
 import { createProject, createTrack, DEFAULT_SYNTH } from './project';
 import { SAMPLER_PRESET } from '../audio/synth';
 import { parseStarterManifest, starterId } from './starterKit';
+import { projectFromDraft, starterIdsOf } from './mcpDraftShape';
 import manifest from '../../public/starter/manifest.json';
 
 describe('MCP project shape', () => {
@@ -28,5 +29,30 @@ describe('MCP project shape', () => {
     expect(m).not.toBeNull();
     expect(STARTER.map((s) => s.id).sort()).toEqual(m.entries.map((e) => starterId(e.file)).sort());
     for (const s of STARTER) expect(m.entries.find((e) => starterId(e.file) === s.id)!.group).toBe(s.group);
+  });
+});
+
+describe('MCP draft import (app side)', () => {
+  const built = buildProject({
+    title: 'Import',
+    bpm: 155,
+    tracks: [{ role: 'kick', sound: 'Kick 01 Hard', pattern: 'x---x---x---x---' }, { role: 'bass', notes: [{ pitch: 'F2', start_beat: 0, length_beats: 1 }] }],
+  }).project!;
+  const draft = { id: 'd1', name: 'Import', bpm: 155, updated_at: '2026-12-14T12:00:00Z', data: built };
+
+  it('turns a built draft into an app project with tracks, notes and sampler intact', () => {
+    const p = projectFromDraft(draft)!;
+    expect(p.id).toBe(built.id);
+    expect(p.tracks).toHaveLength(2);
+    expect(p.tracks[0].synth?.sampleId).toBe('starter:Kick_01_Hard');
+    expect(p.tracks[1].clips[0].notes?.[0].pitch).toBe(53);
+    expect(p.updatedAt).toBe(Date.parse('2026-12-14T12:00:00Z'));
+    expect(starterIdsOf(p)).toEqual(['starter:Kick_01_Hard']);
+  });
+
+  it('refuses data that is not a project', () => {
+    expect(projectFromDraft({ ...draft, data: null })).toBeNull();
+    expect(projectFromDraft({ ...draft, data: { tracks: [] } })).toBeNull();
+    expect(projectFromDraft({ ...draft, data: 'x' })).toBeNull();
   });
 });
