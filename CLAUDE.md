@@ -1467,3 +1467,7 @@ Panel `packs` (`PacksPanel.tsx`): catalogue from Supabase (`supabase/packs.sql`:
 ## Starter-Kit (issue #187)
 
 Free 25-sample kit (5 Kick, 5 Hats, 5 Perc & Clap, 5 Bass, 5 Synth & Loops) for every user, no Drive / purchase: `public/starter/manifest.json` + WAVs, `lib/starterKit.ts` (pure, tested) + `lib/starter.ts` (download at app start once per kit version, "Starter-Kit laden" in the empty Library and Packs, `StarterKitCard.tsx`, peak -1 dBFS, ids `starter:`, never synced to Drive or shared). **The shipped files are PLATZHALTER** (`scripts/make-starter-placeholders.js`, not Carl Haze samples); delivery format and acceptance in `docs/STARTER-KIT.md`. Synth drums are renamed "Synth-…" and are only an optional layer. Checked: tsc, jest, web export; not clicked through in a browser or run on a phone.
+
+## MCP connector OAuth (issue #195)
+
+Per-user OAuth 2.1 for the SampleVX MCP (`docs/MCP.md`): Edge Function `mcp-oauth` + `supabase/functions/_shared/oauth.ts` (HS256 tokens, `MCP_OAUTH_SECRET`), consent page `public/mcp-connect.*` (SampleVX e-mail/password, no Google), `vercel.json` rewrites, tables `supabase/mcp-oauth.sql`. Tests `tests/mcpOauth.test.ts`. Static bearer fallback kept. **Never run live** (Claude/ChatGPT, real Supabase, Vercel rewrites): mocks and a local Deno server only. Keep `mcp-oauth` free of imports (cold start).

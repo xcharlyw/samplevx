@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>SampleVX verbinden</title>
+<link rel="stylesheet" href="/mcp-connect.css">
+</head>
+<body>
+<main>
+  <h1>SAMPLEVX</h1>
+  <p id="lead">Wird geladen …</p>
+  <p id="error" role="alert" hidden></p>
+  <form id="login" hidden autocomplete="on">
+    <ul id="scopes"></ul>
+    <label id="writeRow" hidden><input type="checkbox" id="write" checked> Schreiben erlauben (Projekt-Entwürfe anlegen, immer erst nach deiner Bestätigung im Chat)</label>
+    <label>E-Mail<input id="email" type="email" autocomplete="username" required></label>
+    <label>Passwort<input id="password" type="password" autocomplete="current-password" required></label>
+    <button type="submit" id="go">Anmelden und verbinden</button>
+    <button type="button" id="deny" class="ghost">Abbrechen</button>
+  </form>
+  <form id="mfa" hidden>
+    <label>Code aus der Authenticator-App<input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="8" required></label>
+    <button type="submit" id="mfaGo">Bestätigen</button>
+    <button type="button" id="mfaDeny" class="ghost">Abbrechen</button>
+  </form>
+  <p class="small">Anmeldung nur mit deinem SampleVX-Konto (E-Mail und Passwort). Google wird dafür nicht benutzt und keine Google-Daten werden freigegeben.</p>
+</main>
+<script src="/mcp-connect.js"></script>
+</body>
+</html>
