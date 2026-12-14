@@ -7,7 +7,7 @@
 import { hasWrite, parseScope, resourceMetadataUrl, same, SCOPE_READ, SCOPE_WRITE, UUID, verifyAccessToken, type OAuthConfig } from '../_shared/oauth.ts';
 
 // @ts-ignore Deno needs the .ts extension, tsc does not allow it
-import { buildProject, convertNotes, noteSummary, ROLES, summarizeProject, MAX_BARS, MAX_NOTES, type Note, type Project, type Role } from '../_shared/music.ts';
+import { buildProject, convertNotes, lyricStats, lyricsText, noteSummary, releaseCheck, ROLES, summarizeProject, validateLyrics, LYRIC_TYPES, MAX_BARS, MAX_LYRIC_CHARS, MAX_LYRIC_LINE, MAX_NOTES, type Lyrics, type Note, type Project, type Role, type VocalRequest } from '../_shared/music.ts';
 
 export type McpEnv = { token?: string; userId?: string; supabaseUrl?: string; serviceKey?: string; oauth?: OAuthConfig | null };
 type Fetch = typeof fetch;
@@ -149,6 +149,38 @@ export const TOOLS: Tool[] = [
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+  },
+  {
+    name: 'samplevx_set_lyrics',
+    title: 'Save lyrics on a project and optionally queue the AI vocal',
+    description:
+      `Saves lyrics on a project draft: a title and sections (${LYRIC_TYPES.join(', ')}) with text, one line per row. Limits: ${MAX_LYRIC_CHARS} characters in total, ${MAX_LYRIC_LINE} per line, 16 sections. Existing lyrics are only replaced with confirm: true. With generate: true (and confirm: true) the AI vocal is QUEUED with exactly these lyrics (verbatim, sections as blocks); this connector never calls ElevenLabs itself: the vocal is generated in the app with the user's own credits, and nothing is spent here. The voice SPEAKS the text (text-to-speech); a cloned voice does not sing. Returns the lyrics, their size and the vocal status.`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project_id: { type: 'string' },
+        title: { type: 'string', maxLength: 80, description: 'Song / lyrics title' },
+        sections: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 16,
+          items: { type: 'object', properties: { type: { type: 'string', enum: [...LYRIC_TYPES] }, text: { type: 'string', description: 'One line per row' } }, required: ['type', 'text'], additionalProperties: false },
+        },
+        generate: { type: 'boolean', description: 'Queue the AI vocal with these lyrics. Needs confirm: true.' },
+        confirm: { type: 'boolean', description: 'Must be true, after the user agreed, to replace lyrics or to queue the vocal.' },
+      },
+      required: ['project_id', 'sections'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+  },
+  {
+    name: 'samplevx_release_check',
+    title: 'Check a project for release readiness',
+    description:
+      'Read-only checklist (pass / warn / missing) for one project draft from stored data: length in bars and minutes, BPM, key, track count, kick / bass / lead present, empty tracks, MIDI notes, lyrics and vocal request, title, cover, export formats. Returns concrete next steps naming the tools to use. No audio is analysed: it says nothing about loudness or sound.',
+    inputSchema: { type: 'object', properties: { project_id: { type: 'string' } }, required: ['project_id'], additionalProperties: false },
+    annotations: ro,
   },
 ];
 
@@ -292,6 +324,48 @@ async function callTool(name: string, args: Json, userId: string, env: McpEnv, f
       if (!saved) return toolText('The notes could not be saved (server error).', true);
       if (!saved[0]) return toolText('The project changed in the meantime. Read it again with samplevx_get_project and retry.', true);
       return toolJson({ written: { project: project.name, track: track.name, track_id: track.id, mode, added: conv.notes.length, ...noteSummary(merged, bars) } });
+    }
+    case 'samplevx_release_check': {
+      if (typeof args.project_id !== 'string' || !UUID.test(args.project_id)) return toolText('project_id must be a project id from samplevx_list_projects.', true);
+      const rows = (await db.rest(`mcp_project_drafts?user_id=eq.${uid}&id=eq.${args.project_id}&select=${DRAFT_COLS}&limit=1`)) as Row[] | null;
+      if (!rows) return failed;
+      if (!rows[0]) return toolText('No project with this id.', true);
+      if (!rows[0].data) return toolText('This is a plain draft without tracks. Build it with samplevx_build_project first.', true);
+      return toolJson(releaseCheck(rows[0].data, rows[0].data.lyrics, rows[0].data.vocalRequest));
+    }
+    case 'samplevx_set_lyrics': {
+      if (typeof args.project_id !== 'string' || !UUID.test(args.project_id)) return toolText('project_id must be a project id from samplevx_list_projects.', true);
+      const v = validateLyrics(args);
+      if (!v.lyrics) return toolText(`Nothing written. Fix and call again:\n- ${v.errors.join('\n- ')}`, true);
+      if (args.generate !== undefined && typeof args.generate !== 'boolean') return toolText('generate must be true or false.', true);
+      const rows = (await db.rest(`mcp_project_drafts?user_id=eq.${uid}&id=eq.${args.project_id}&select=${DRAFT_COLS}&limit=1`)) as Row[] | null;
+      if (!rows) return failed;
+      const row = rows[0];
+      if (!row) return toolText('No project with this id.', true);
+      if (!row.data) return toolText('This is a plain draft without tracks. Build it with samplevx_build_project first.', true);
+      const stats = lyricStats(v.lyrics.sections);
+      const old = row.data.lyrics;
+      if (old?.sections.length && args.confirm !== true) {
+        return toolText(`Not written yet. The project already has lyrics (${lyricStats(old.sections).lines} lines). Ask the user whether to REPLACE them with these ${stats.lines} lines; if yes, call again with confirm: true.`);
+      }
+      if (args.generate === true && args.confirm !== true) {
+        return toolText(`Not queued yet. Ask the user: queue the AI vocal (spoken text-to-speech, not singing) with these ${stats.lines} lines / ${stats.chars} characters? It uses the user's own ElevenLabs credits when it is generated in the app (about one credit per character; the app does not track credits). If yes, call again with generate: true and confirm: true. ${stats.chars > MAX_LYRIC_CHARS * 0.8 ? 'Note: close to the length limit.' : ''}`);
+      }
+      const lyrics: Lyrics = { ...v.lyrics, title: v.lyrics.title || old?.title || row.data.name };
+      const vocalRequest: VocalRequest | undefined = args.generate === true ? { status: 'queued', queuedAt: Date.now(), chars: stats.chars, lines: stats.lines, mode: 'speech' } : args.generate === false ? undefined : row.data.vocalRequest;
+      const next: Project = { ...row.data, updatedAt: Date.now(), lyrics, vocalRequest };
+      const guard = row.updated_at ? `&updated_at=eq.${encodeURIComponent(row.updated_at)}` : '';
+      const saved = (await db.rest(`mcp_project_drafts?user_id=eq.${uid}&id=eq.${row.id}${guard}`, {
+        method: 'PATCH',
+        headers: { Prefer: 'return=representation' },
+        body: JSON.stringify({ data: next, updated_at: new Date().toISOString() }),
+      })) as Row[] | null;
+      if (!saved) return toolText('The lyrics could not be saved (server error).', true);
+      if (!saved[0]) return toolText('The project changed in the meantime. Read it again with samplevx_get_project and retry.', true);
+      return toolJson({
+        saved: { project: row.data.name, title: lyrics.title, ...stats, replaced: !!old?.sections.length, text: lyricsText(lyrics.sections) },
+        vocal: vocalRequest ? { status: 'queued', mode: 'speech', note: 'Queued, not generated. The vocal is made in the app with the user\'s own ElevenLabs credits; this connector spent nothing. A cloned voice speaks, it does not sing.' } : { status: 'none' },
+      });
     }
     default:
       return null;

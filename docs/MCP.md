@@ -34,13 +34,15 @@ anon or service key and not a SoulVX token.
 | `samplevx_create_project` | write | a draft (name + BPM); **writes only with `confirm: true`**, same name twice = no duplicate |
 | `samplevx_build_project` | write | a whole starter project from structured parameters (issue #197, below); **`confirm: true`**, same title only replaced with `replace: true` + confirm |
 | `samplevx_write_midi` | write | notes into a MIDI track (bassline / lead / chords), `append` or `replace` (replace needs `confirm: true`) |
+| `samplevx_set_lyrics` | write | lyrics (title + sections verse / chorus / drop …) on a project; replacing needs `confirm: true`; `generate: true` + `confirm: true` queues the AI vocal (issue #198, below) |
+| `samplevx_release_check` | read | release checklist (pass / warn / missing) from stored data, with next steps (issue #198, below) |
 
-Tool counts: read tools 4 (`list_projects`, `get_project`, `list_packs`, `community_profile`), write tools 3 (`create_project`, `build_project`, `write_midi`).
+Tool counts: read tools 5 (`list_projects`, `get_project`, `list_packs`, `community_profile`, `release_check`), write tools 4 (`create_project`, `build_project`, `write_midi`, `set_lyrics`).
 Not possible with current data, said openly: the app's real projects live in the user's Google Drive (and on the device), not in the database. Reading
 them would need Google tokens, which this connector must not use. So "projects" here are drafts only. **App import (issue #197):** Projekte → section „Aus Claude (MCP)“ lists the signed-in user's drafts that hold a whole project; „Öffnen" saves it as a normal project (same id, so opening again after Claude changed it updates the same project; the app asks first when the local copy is newer), installs the Starter-Kit sounds it plays and opens it. Tracks, sampler sounds, drum patterns and MIDI notes arrive as built (the draft *is* the app's Project JSON). The app reads through two security-definer functions on `auth.uid()`; the table itself stays closed to the app's keys. Code: `src/lib/mcpDrafts.ts` (+ pure `mcpDraftShape.ts`, tested in `src/lib/mcpShape.test.ts`).
 
 **Cold start:** `initialize`, `ping` and `tools/list` touch no database. Read tools now run in parallel with the OAuth grant check (one round trip less); their answer is dropped when the grant is revoked. Write tools still check the grant first. The remaining first-call delay is the Edge Function's own cold start, which code cannot remove; if Muse still times out, check the function's region and keep-warm pings (not measured here).
-No delete, payment, ElevenLabs or Gemini tools.
+No delete, payment, ElevenLabs or Gemini tools (the lyrics tool only *queues* a vocal request, below).
 
 ## Data access and its limit
 
@@ -106,6 +108,26 @@ Claude asks (the tool answers with the question), you agree, it calls `samplevx_
 
 Only tested with mocks (jest fake database, `tests/mcpMusic.test.ts`): never run against the real Supabase, never deployed, never called from Claude / ChatGPT. The SQL columns are untried on the real database.
 Not done: the app importing these projects, deleting a project through MCP, reading projects from Drive, library (non-Starter) sounds, audio. The Starter-Kit sounds are placeholders; nothing was heard.
+
+## Lyrics, AI vocal request and release check (issue #198)
+
+**`samplevx_set_lyrics`** (scope `samplevx:write`): `project_id`, optional `title`, `sections` = `[{ type: intro|verse|chorus|drop|bridge|outro, text }]` (one line per row), optional `generate`, `confirm`.
+- Limits mirror the app's vocal request (`api/vocals.ts`, checked by a test): 2500 characters in total (`MAX_SPEAK_CHARS`), 200 per line, 16 sections. All problems are listed and nothing is written.
+- First lyrics are saved at once. **Existing lyrics are replaced only with `confirm: true`**; without it the answer is the question for the user.
+- `generate: true` needs `confirm: true` too, otherwise nothing is queued and the answer is the question (with line / character count and a note that credits are used). It stores a **queued vocal request**
+  (`status: 'queued'`, `mode: 'speech'`, chars, lines) next to the lyrics; the sections go to the AI Vocals composition plan verbatim (blank line = new section, as in `buildPlan`).
+- **This connector never calls ElevenLabs and spends nothing.** The vocal is generated in the app with the user's own ElevenLabs credits. The app does not track credits, so only the character count is reported (about one credit per character, unverified).
+  **A cloned voice speaks (text-to-speech), it does not sing**; the tool description says so.
+- Answer: the lyrics as saved (`text`), size, `replaced`, and the vocal status (`queued` / `none`). Lyrics and the request live in the draft's JSON (`lyrics`, `vocalRequest`); the app's import ignores both fields.
+- Not done: the app does not yet read `vocalRequest` and start the generation (a later step), and it does not yet show the lyrics. Until then the status stays `queued` in stored data.
+
+**`samplevx_release_check`** (scope `samplevx:read`, read-only): one project, from stored data only. Items: length (bars, minutes; warn under 64 bars), BPM, key, track count, kick / bass / lead present, empty tracks (an empty vocal track is fine),
+MIDI notes, lyrics, AI vocal request, title (warn for a default name), cover (always `missing`: drafts store none), export formats (the app's WAV / stems / Ableton / `.loopvx`, not run here). Each item is `pass`, `warn` or `missing`;
+`next_steps` names the tool that fixes it (`samplevx_write_midi`, `samplevx_build_project` with `replace` + `confirm`, `samplevx_set_lyrics`) or says it needs the app. **No audio analysis**: loudness, mix and sound are not judged (the answer says so).
+
+Example prompt: "Check if 'Hard Techno 155' is ready to release and fix what you can" → `samplevx_list_projects`, `samplevx_release_check`, then `samplevx_write_midi` for an empty lead. Lyrics: "Write 8 lines of hard techno lyrics in German for the drop and save them on the project; don't generate the vocal yet" → `samplevx_set_lyrics` without `generate`.
+
+Tests: `tests/mcpMusic.test.ts` (lyrics validation and limits, confirm gates, no ElevenLabs request, per-user filter, scope hiding / 403, checklist logic). **Not tested live**: mocks only, never deployed or called from Claude; the queued request is not picked up by the app yet.
 
 ## Google
 
