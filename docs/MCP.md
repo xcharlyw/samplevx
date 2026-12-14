@@ -23,6 +23,15 @@ SampleVX domain: **open question for Charly** (OAuth uses `https://loopvx-native
 Wrong or missing token = 401. Missing config = 503, nothing is read. The token is never in the repo, logs or answers; it is not the Supabase
 anon or service key and not a SoulVX token.
 
+## Full songs: sections, variants, arrangement (issue #197, part B)
+
+`build_project` takes `sections` (`[{"name":"Intro","bars":16},{"name":"Drop","bars":32}]`; up to 32 sections, 128 bars each, 256 bars in all). A track's `pattern` / `notes` is its
+loop (`bars` long); it repeats over every section the track plays in (`plays_in`: section names, default all) and is cut at the section end. `variants` gives one section its own
+`pattern` / `notes` (a fill, a different drop; `bars` default = the whole section). Each section becomes one clip per track and one marker (`Project.markers`), so the app shows them as sections.
+Max 20000 notes per project. Without `sections` nothing changes (one clip from bar 1).
+`write_midi` with `start_bar` (1 = song start) edits the clip that starts there, or adds one if the bars are free (an overlap is refused); a track with several clips needs `start_bar`.
+`samplevx_arrange` ops: `copy` (clip at `from_bar` to `to_bar`, `times` times back to back), `section`, `remove_section`. Not tested live yet (jest only: `tests/mcpSong.test.ts`).
+
 ## Tools
 
 | Tool | Kind | What |
@@ -33,9 +42,10 @@ anon or service key and not a SoulVX token.
 | `samplevx_community_profile` | read | own handle, display name, genre, bio |
 | `samplevx_create_project` | write | a draft (name + BPM); **writes only with `confirm: true`**, same name twice = no duplicate |
 | `samplevx_build_project` | write | a whole starter project from structured parameters (issue #197, below); **`confirm: true`**, same title only replaced with `replace: true` + confirm |
-| `samplevx_write_midi` | write | notes into a MIDI track (bassline / lead / chords), `append` or `replace` (replace needs `confirm: true`) |
+| `samplevx_write_midi` | write | notes into a MIDI track (bassline / lead / chords), `append` or `replace` (replace needs `confirm: true`); `start_bar` picks or adds the clip at that bar |
+| `samplevx_arrange` | write | arrange a draft without touching notes: copy a clip to other bars, set or remove section markers; all ops checked first, all or nothing |
 
-Tool counts: read tools 4 (`list_projects`, `get_project`, `list_packs`, `community_profile`), write tools 3 (`create_project`, `build_project`, `write_midi`).
+Tool counts: read tools 4 (`list_projects`, `get_project`, `list_packs`, `community_profile`), write tools 4 (`create_project`, `build_project`, `write_midi`, `arrange`).
 Not possible with current data, said openly: the app's real projects live in the user's Google Drive (and on the device), not in the database. Reading
 them would need Google tokens, which this connector must not use. So "projects" here are drafts only. **App import (issue #197):** Projekte → section „Aus Claude (MCP)“ lists the signed-in user's drafts that hold a whole project; „Öffnen" saves it as a normal project (same id, so opening again after Claude changed it updates the same project; the app asks first when the local copy is newer), installs the Starter-Kit sounds it plays and opens it. Tracks, sampler sounds, drum patterns and MIDI notes arrive as built (the draft *is* the app's Project JSON). The app reads through two security-definer functions on `auth.uid()`; the table itself stays closed to the app's keys. Code: `src/lib/mcpDrafts.ts` (+ pure `mcpDraftShape.ts`, tested in `src/lib/mcpShape.test.ts`).
 
