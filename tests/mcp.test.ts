@@ -69,7 +69,8 @@ describe('MCP server', () => {
     for (const t of r.tools) {
       expect(t.title).toBeTruthy();
       expect(typeof t.annotations.readOnlyHint).toBe('boolean');
-      expect(t.annotations.destructiveHint).toBe(false);
+      // only the tools that can overwrite (replace modes, issue #197) say so
+      expect(t.annotations.destructiveHint).toBe(['samplevx_build_project', 'samplevx_write_midi'].includes(t.name));
     }
     expect(r.tools.find((t: { name: string }) => t.name === 'samplevx_create_project').annotations.readOnlyHint).toBe(false);
     expect(TOOLS.some((t) => /delete|buy|pay|vocal/i.test(t.name))).toBe(false);

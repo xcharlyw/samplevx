@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { C, font, mono } from '../constants/theme';
 import { dropInboxItem, importInboxItem, loadInbox, type InboxItem } from '../lib/abletonInbox';
+import { importMcpDraft, loadMcpDrafts, removeMcpDraft, type McpDraft } from '../lib/mcpDrafts';
 import { duplicateProject, exportProjectFile, importProjectFile } from '../lib/actions';
 import { createProject } from '../lib/project';
 import { errorText, getState, openProject, setState, toast, updateProject, useStore } from '../lib/store';
@@ -73,6 +74,32 @@ export function ProjectsPanel() {
     }
   };
 
+  // Projects Claude built through the SampleVX MCP connector (drafts in Supabase; importing again updates the same project).
+  const [drafts, setDrafts] = useState<McpDraft[]>([]);
+  useEffect(() => {
+    loadMcpDrafts().then(setDrafts, () => setDrafts([]));
+  }, []);
+  const importDraft = async (d: McpDraft) => {
+    if (projects.some((p) => p.id === d.data.id && p.updatedAt > Date.parse(d.updated_at))) {
+      if (!(await confirmDestructive(`„${d.name}“ ersetzen?`, 'In der App gibt es dieses Projekt schon und es wurde danach geändert. Der Entwurf von Claude überschreibt es.', 'Ersetzen'))) return;
+    }
+    try {
+      toast(await importMcpDraft(d));
+      await reload();
+    } catch (e) {
+      toast(errorText(e), 'error');
+    }
+  };
+  const discardDraft = async (d: McpDraft) => {
+    if (!(await confirmDestructive(`Entwurf „${d.name}“ verwerfen?`, 'Der Entwurf von Claude wird gelöscht. Ein schon importiertes Projekt bleibt.', 'Verwerfen'))) return;
+    try {
+      await removeMcpDraft(d.id);
+      setDrafts((list) => list.filter((x) => x.id !== d.id));
+    } catch (e) {
+      toast(errorText(e), 'error');
+    }
+  };
+
   return (
     <Sheet title="Projekte">
       <Section title="Aktuelles Projekt">
@@ -109,6 +136,28 @@ export function ProjectsPanel() {
                 Öffnen
               </Btn>
               <IconBtn accessibilityLabel={`${it.name} verwerfen`} onPress={() => void discard(it)}>
+                <Trash size={16} />
+              </IconBtn>
+            </View>
+          ))}
+        </Section>
+      )}
+
+      {drafts.length > 0 && (
+        <Section title="Aus Claude (MCP)">
+          <Txt style={[s.note, { marginBottom: 4 }]}>Von Claude über den SampleVX-Connector gebaut: Spuren, Muster, MIDI-Noten, Tempo und Tonart. „Öffnen“ legt es als normales Projekt an und lädt die Starter-Sounds. Ändert Claude den Entwurf, aktualisiert ein erneutes Öffnen dasselbe Projekt.</Txt>
+          {drafts.map((d) => (
+            <View key={d.id} style={s.item}>
+              <View style={{ flex: 1 }}>
+                <Txt style={{ color: C.text, fontSize: 14 }} numberOfLines={1}>
+                  {d.name}
+                </Txt>
+                <Txt style={s.meta}>{`${d.data.tracks.length} Spuren · ${d.data.bpm} BPM · ${d.data.key} · ${new Date(d.updated_at).toLocaleString('de-AT', { dateStyle: 'short', timeStyle: 'short' })}`}</Txt>
+              </View>
+              <Btn small accessibilityLabel={`${d.name} öffnen`} onPress={() => void importDraft(d)}>
+                Öffnen
+              </Btn>
+              <IconBtn accessibilityLabel={`${d.name} verwerfen`} onPress={() => void discardDraft(d)}>
                 <Trash size={16} />
               </IconBtn>
             </View>

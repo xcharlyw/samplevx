@@ -6,6 +6,9 @@
 // @ts-ignore Deno needs the .ts extension, tsc does not allow it
 import { hasWrite, parseScope, resourceMetadataUrl, same, SCOPE_READ, SCOPE_WRITE, UUID, verifyAccessToken, type OAuthConfig } from '../_shared/oauth.ts';
 
+// @ts-ignore Deno needs the .ts extension, tsc does not allow it
+import { buildProject, convertNotes, noteSummary, ROLES, summarizeProject, MAX_BARS, MAX_NOTES, type Note, type Project, type Role } from '../_shared/music.ts';
+
 export type McpEnv = { token?: string; userId?: string; supabaseUrl?: string; serviceKey?: string; oauth?: OAuthConfig | null };
 type Fetch = typeof fetch;
 
@@ -18,19 +21,39 @@ type Tool = { name: string; title: string; description: string; inputSchema: Jso
 const NO_ARGS = { type: 'object', properties: {}, additionalProperties: false };
 const ro = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 
+const NOTES_SCHEMA = {
+  type: 'array',
+  maxItems: MAX_NOTES,
+  description: 'Notes from the clip start. Give start_beat OR start_step and length_beats OR length_steps (4 beats = 1 bar, 4 steps = 1 beat).',
+  items: {
+    type: 'object',
+    properties: {
+      pitch: { description: 'MIDI number 0-127 or a name like "F2", "A#3", "Bb1" (C3 = 60)' },
+      start_beat: { type: 'number', minimum: 0 },
+      start_step: { type: 'number', minimum: 0 },
+      length_beats: { type: 'number', exclusiveMinimum: 0 },
+      length_steps: { type: 'number', exclusiveMinimum: 0 },
+      velocity: { type: 'number', description: '0..1 (default 0.8) or 1..127' },
+    },
+    required: ['pitch'],
+    additionalProperties: false,
+  },
+};
+
 export const TOOLS: Tool[] = [
   {
     name: 'samplevx_list_projects',
     title: 'List SampleVX project drafts',
     description:
-      'Lists project drafts made through this connector (name, BPM, created). The full projects of the app live in the user\'s Google Drive and are NOT read by this connector.',
+      'Lists the user\'s project drafts made through this connector: name, BPM, key, genre, track count, created/updated. The full projects of the app live in the user\'s Google Drive and are NOT read by this connector.',
     inputSchema: NO_ARGS,
     annotations: ro,
   },
   {
     name: 'samplevx_get_project',
-    title: 'Get one SampleVX project draft',
-    description: 'One project draft by id (summary only, no audio).',
+    title: 'Get one SampleVX project draft in detail',
+    description:
+      'One project draft by id as compact JSON: name, BPM, key, genre, tracks (id, role, instrument/sample, volume, pan, clips, note ranges, drum step pattern), arrangement length and sections. No audio. Use the track ids with samplevx_write_midi.',
     inputSchema: { type: 'object', properties: { id: { type: 'string', description: 'Draft id from samplevx_list_projects' } }, required: ['id'], additionalProperties: false },
     annotations: ro,
   },
@@ -65,6 +88,68 @@ export const TOOLS: Tool[] = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
+  {
+    name: 'samplevx_build_project',
+    title: 'Build a starter project from structured parameters',
+    description:
+      'Builds a whole starter project draft: title, genre, BPM, key and tracks. Each track has a role (kick, bass, lead, chords, hats, clap, fx, vocal), an optional sound (a Starter-Kit sound; if it does not exist the closest one is used and the substitution is reported), a drum pattern (16 steps per bar, "x---x---x---x---", X = accent) or notes, volume and pan. Writes nothing unless confirm is true. A project with the same name is only replaced with replace: true (and confirm).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', minLength: 1, maxLength: 80 },
+        genre: { type: 'string', maxLength: 40 },
+        bpm: { type: 'integer', minimum: 40, maximum: 250, description: 'Default 155' },
+        key: { type: 'string', description: 'e.g. "F minor", "Am", "C major". Default E minor' },
+        bars: { type: 'integer', minimum: 1, maximum: MAX_BARS, description: 'Default clip length in bars (default 8)' },
+        tracks: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 16,
+          items: {
+            type: 'object',
+            properties: {
+              name: { type: 'string', maxLength: 40 },
+              role: { type: 'string', enum: ROLES },
+              sound: { type: 'string', description: 'Starter-Kit sound, e.g. "Kick 01 Hard" or "starter:Kick_01_Hard"' },
+              pattern: { description: 'Drum steps: string of 16 steps per bar (x hit, X accent, - rest) or a list of step numbers' },
+              notes: NOTES_SCHEMA,
+              bars: { type: 'integer', minimum: 1, maximum: MAX_BARS },
+              volume: { type: 'number', minimum: 0, maximum: 1.5, description: '1 = 0 dB, default 0.8' },
+              pan: { type: 'number', minimum: -1, maximum: 1 },
+            },
+            required: ['role'],
+            additionalProperties: false,
+          },
+        },
+        replace: { type: 'boolean', description: 'Replace an existing project with the same title.' },
+        confirm: { type: 'boolean', description: 'Must be true, after the user agreed, to write.' },
+      },
+      required: ['title', 'tracks'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+  },
+  {
+    name: 'samplevx_write_midi',
+    title: 'Write MIDI notes into a track',
+    description:
+      'Writes notes into a MIDI track of a project draft (bassline, lead, chords). Pitch = MIDI number or note name (C3 = 60). Position and length in beats (4 per bar) or 16th steps. mode "append" adds to the clip (rejects overlaps of the same pitch); mode "replace" overwrites the clip\'s notes and writes nothing unless confirm is true. Returns note count, pitch range and bars.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project_id: { type: 'string' },
+        track_id: { type: 'string', description: 'From samplevx_get_project' },
+        role: { type: 'string', enum: ROLES, description: 'Alternative to track_id when exactly one track has this role' },
+        notes: NOTES_SCHEMA,
+        bars: { type: 'integer', minimum: 1, maximum: MAX_BARS, description: 'Clip length in bars (default: the existing clip, else 4)' },
+        mode: { type: 'string', enum: ['append', 'replace'], description: 'Default append' },
+        confirm: { type: 'boolean', description: 'Required for replace.' },
+      },
+      required: ['project_id', 'notes'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+  },
 ];
 
 function reply(body: unknown, status = 200): Response {
@@ -85,9 +170,13 @@ class Db {
   }
 }
 
-const DRAFT_COLS = 'id,name,bpm,created_at';
+const DRAFT_COLS = 'id,name,bpm,created_at,updated_at,data';
 const PACK_COLS = 'id,title,artist,label,genre,bpm_min,bpm_max,key,description';
 const PROFILE_COLS = 'handle,display_name,genre,bio';
+
+type Row = { id: string; name: string; bpm: number; created_at?: string; updated_at?: string; data?: Project | null };
+const newClipId = () => (globalThis as { crypto?: { randomUUID(): string } }).crypto?.randomUUID() ?? String(Math.random());
+const listItem = (r: Row) => ({ id: r.id, name: r.name, bpm: r.bpm, key: r.data?.key ?? null, genre: r.data?.genre ?? null, track_count: r.data?.tracks.length ?? 0, created_at: r.created_at, updated_at: r.updated_at });
 
 async function callTool(name: string, args: Json, userId: string, env: McpEnv, f: Fetch) {
   const db = new Db(env, f);
@@ -95,14 +184,18 @@ async function callTool(name: string, args: Json, userId: string, env: McpEnv, f
   const failed = toolText('Die Daten konnten gerade nicht gelesen werden (server error).', true);
   switch (name) {
     case 'samplevx_list_projects': {
-      const rows = await db.rest(`mcp_project_drafts?user_id=eq.${uid}&select=${DRAFT_COLS}&order=created_at.desc&limit=50`);
-      return rows ? toolJson({ drafts: rows, note: 'Only drafts made through this connector. The projects of the app are in Google Drive and are not read here.' }) : failed;
+      const rows = (await db.rest(`mcp_project_drafts?user_id=eq.${uid}&select=${DRAFT_COLS}&order=created_at.desc&limit=50`)) as Row[] | null;
+      return rows
+        ? toolJson({ projects: rows.map(listItem), note: 'Only drafts made through this connector. The projects of the app are in Google Drive and are not read here.' })
+        : failed;
     }
     case 'samplevx_get_project': {
       if (typeof args.id !== 'string' || !UUID.test(args.id)) return toolText('id must be a draft id from samplevx_list_projects.', true);
-      const rows = await db.rest(`mcp_project_drafts?user_id=eq.${uid}&id=eq.${args.id}&select=${DRAFT_COLS}&limit=1`);
+      const rows = (await db.rest(`mcp_project_drafts?user_id=eq.${uid}&id=eq.${args.id}&select=${DRAFT_COLS}&limit=1`)) as Row[] | null;
       if (!rows) return failed;
-      return rows[0] ? toolJson(rows[0]) : toolText('No draft with this id.', true);
+      if (!rows[0]) return toolText('No draft with this id.', true);
+      const r = rows[0];
+      return toolJson(r.data ? { ...summarizeProject(r.data, r), id: r.id } : { id: r.id, name: r.name, bpm: r.bpm, created_at: r.created_at, track_count: 0, tracks: [], note: 'A plain draft (name + BPM) without tracks.' });
     }
     case 'samplevx_list_packs': {
       const rows = await db.rest(`packs?status=eq.published&select=${PACK_COLS}&order=created_at.desc&limit=50`);
@@ -130,6 +223,75 @@ async function callTool(name: string, args: Json, userId: string, env: McpEnv, f
       if (!rows) return toolText('The draft could not be saved (server error).', true);
       if (!rows[0]) return toolText(`A draft named "${pname}" already exists. Nothing was created.`);
       return toolJson({ created: rows[0] });
+    }
+    case 'samplevx_build_project': {
+      const built = buildProject(args);
+      if (!built.project) return toolText(`Nothing written. Fix and call again:\n- ${built.errors.join('\n- ')}`, true);
+      const p = built.project;
+      const exists = (await db.rest(`mcp_project_drafts?user_id=eq.${uid}&name_key=eq.${encodeURIComponent(p.name.toLowerCase())}&select=id&limit=1`)) as Row[] | null;
+      if (!exists) return failed;
+      const plan = { title: p.name, bpm: p.bpm, key: p.key, tracks: built.summary, substitutions: built.substitutions };
+      if (exists[0] && args.replace !== true) return toolText(`A project named "${p.name}" already exists (id ${exists[0].id}). Nothing was written. Use another title, or ask the user whether to replace it and call again with replace: true and confirm: true.`);
+      if (args.confirm !== true) {
+        return toolText(`Not written yet. Ask the user: ${exists[0] ? 'REPLACE the existing' : 'create the'} project "${p.name}" (${p.bpm} BPM, ${p.key}, ${p.tracks.length} tracks)? If yes, call again with the same parameters and confirm: true.\n${JSON.stringify(plan, null, 2)}`);
+      }
+      const body = { name: p.name, name_key: p.name.toLowerCase(), bpm: p.bpm, data: { ...p, id: exists[0]?.id ?? p.id }, updated_at: new Date().toISOString() };
+      const rows = (await db.rest(exists[0] ? `mcp_project_drafts?user_id=eq.${uid}&id=eq.${exists[0].id}` : 'mcp_project_drafts?on_conflict=user_id,name_key', {
+        method: exists[0] ? 'PATCH' : 'POST',
+        headers: { Prefer: exists[0] ? 'return=representation' : 'resolution=ignore-duplicates,return=representation' },
+        // The row takes the project's id, so a later replace keeps it and the app updates the same project instead of adding a copy.
+        body: JSON.stringify(exists[0] ? body : { id: p.id, user_id: userId, ...body }),
+      })) as Row[] | null;
+      if (!rows) return toolText('The project could not be saved (server error).', true);
+      if (!rows[0]) return toolText(`A project named "${p.name}" already exists. Nothing was written.`);
+      return toolJson({ created: { id: rows[0].id, ...plan, replaced: !!exists[0] }, next: 'Use samplevx_get_project to read it and samplevx_write_midi to add notes.' });
+    }
+    case 'samplevx_write_midi': {
+      if (typeof args.project_id !== 'string' || !UUID.test(args.project_id)) return toolText('project_id must be a project id from samplevx_list_projects.', true);
+      const mode = args.mode === undefined ? 'append' : args.mode;
+      if (mode !== 'append' && mode !== 'replace') return toolText('mode must be "append" or "replace".', true);
+      const role = args.role === undefined ? undefined : ROLES.find((r) => r === args.role);
+      if (args.role !== undefined && !role) return toolText(`role must be one of ${ROLES.join(', ')}.`, true);
+      if ((args.track_id === undefined) === (role === undefined)) return toolText('Give exactly one of track_id or role.', true);
+      const rows = (await db.rest(`mcp_project_drafts?user_id=eq.${uid}&id=eq.${args.project_id}&select=${DRAFT_COLS}&limit=1`)) as Row[] | null;
+      if (!rows) return failed;
+      const row = rows[0];
+      if (!row) return toolText('No project with this id.', true);
+      if (!row.data) return toolText('This is a plain draft without tracks. Build it with samplevx_build_project first.', true);
+      const project = row.data;
+      const hits = project.tracks.filter((t) => (args.track_id !== undefined ? t.id === args.track_id : t.role === role));
+      if (hits.length !== 1) return toolText(hits.length ? `${hits.length} tracks have the role "${role}": use track_id.` : 'No such track. Use the ids from samplevx_get_project.', true);
+      const track = hits[0];
+      if (track.kind !== 'midi') return toolText(`Track "${track.name}" is an audio track and takes no notes.`, true);
+      const clip = track.clips.find((c) => c.notes);
+      const bars = args.bars === undefined ? (clip?.length ?? 4) : args.bars;
+      if (typeof bars !== 'number' || !Number.isInteger(bars) || bars < 1 || bars > MAX_BARS) return toolText(`bars must be a whole number 1-${MAX_BARS}.`, true);
+      if (mode === 'append' && clip && bars < clip.length) return toolText(`bars (${bars}) is shorter than the existing clip (${clip.length}). Use mode "replace" to shorten it.`, true);
+      const conv = convertNotes(args.notes, bars);
+      let merged: Note[] = conv.notes;
+      if (!conv.errors.length && mode === 'append' && clip?.notes?.length) {
+        // The same checks over old + new notes, so an overlap with what is already there is found too.
+        const again = convertNotes([...clip.notes, ...conv.notes].map((n) => ({ pitch: n.pitch, start_beat: n.start * 4, length_beats: n.length * 4, velocity: n.velocity })), bars);
+        conv.errors.push(...again.errors);
+        merged = again.notes;
+      }
+      if (conv.errors.length) return toolText(`Nothing written. Fix and call again:\n- ${conv.errors.slice(0, 20).join('\n- ')}${conv.errors.length > 20 ? `\n- … ${conv.errors.length - 20} more` : ''}`, true);
+      if (!merged.length) return toolText('notes is empty: nothing to write.', true);
+      if (mode === 'replace' && args.confirm !== true) {
+        return toolText(`Not written yet. REPLACE would delete the ${clip?.notes?.length ?? 0} existing notes of "${track.name}" and write ${merged.length} new ones. Ask the user; if yes, call again with mode: "replace" and confirm: true.`);
+      }
+      const nextClip = { ...(clip ?? { id: newClipId(), sampleId: '', start: 0, offset: 0 }), length: bars, notes: merged };
+      const next: Project = { ...project, updatedAt: Date.now(), tracks: project.tracks.map((t) => (t === track ? { ...t, clips: clip ? t.clips.map((c) => (c === clip ? nextClip : c)) : [...t.clips, nextClip] } : t)) };
+      // Only write when nobody changed the project since it was read (updated_at), so two edits never overwrite each other.
+      const guard = row.updated_at ? `&updated_at=eq.${encodeURIComponent(row.updated_at)}` : '';
+      const saved = (await db.rest(`mcp_project_drafts?user_id=eq.${uid}&id=eq.${row.id}${guard}`, {
+        method: 'PATCH',
+        headers: { Prefer: 'return=representation' },
+        body: JSON.stringify({ data: next, updated_at: new Date().toISOString() }),
+      })) as Row[] | null;
+      if (!saved) return toolText('The notes could not be saved (server error).', true);
+      if (!saved[0]) return toolText('The project changed in the meantime. Read it again with samplevx_get_project and retry.', true);
+      return toolJson({ written: { project: project.name, track: track.name, track_id: track.id, mode, added: conv.notes.length, ...noteSummary(merged, bars) } });
     }
     default:
       return null;
@@ -199,17 +361,17 @@ export async function handle(req: Request, env: McpEnv, f: Fetch = fetch, nowMs:
       const tool = TOOLS.find((t) => t.name === name);
       if (typeof name !== 'string' || !tool) return rpcError(msg.id, -32602, 'Unknown tool');
       if (isWriteTool(tool) && !canWrite) return insufficientScope(env);
+      // Read tools run while the grant is checked (one round trip less, a cold function timed out on slow clients); their answer is
+      // dropped when the grant turns out revoked. Write tools wait for the grant first, so a revoked grant never writes.
+      const run = (): Promise<unknown> => callTool(name, args, who.userId, env, f).catch(() => toolText('Internal error.', true));
+      const early = who.grantId && !isWriteTool(tool) ? run() : null;
       if (who.grantId) {
         // The access token lives 15 minutes, but a revoked grant ends it at once.
         const grant = await new Db(env, f).rest(`mcp_oauth_grants?id=eq.${who.grantId}&user_id=eq.${encodeURIComponent(who.userId)}&revoked_at=is.null&select=id&limit=1`);
         if (!grant) return new Response('Service unavailable', { status: 503 });
         if (!grant[0]) return unauthorized(env, true);
       }
-      try {
-        return reply({ jsonrpc: '2.0', id: msg.id, result: await callTool(name, args, who.userId, env, f) });
-      } catch {
-        return reply({ jsonrpc: '2.0', id: msg.id, result: toolText('Internal error.', true) });
-      }
+      return reply({ jsonrpc: '2.0', id: msg.id, result: await (early ?? run()) });
     }
     default:
       return rpcError(msg.id, -32601, 'Method not found');
