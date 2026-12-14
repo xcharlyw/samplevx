@@ -1,7 +1,7 @@
 # SampleVX MCP connector (v1, private)
 
 One remote MCP server (Streamable HTTP, stateless, protocol `2025-03-26` and `2025-06-18`) for Claude, Grok and Meta/Muse.
-Phase 1 is private: one bearer token, one account (the owner's). Issue #189.
+Phase 1 is private: one bearer token, one account (the owner's). Issue #189. Per-user OAuth: see below (issue #195).
 
 ## Hosting choice
 
@@ -11,7 +11,7 @@ A Supabase Edge Function `mcp` (`supabase/functions/mcp`), like SoulVX. Reason: 
 ## Endpoint
 
 `https://<supabase-project-ref>.supabase.co/functions/v1/mcp` (POST only, public HTTPS). A cleaner `mcp.<domain>/mcp` URL needs a
-SampleVX domain: **open question for Charly**. The web app stays on `loopvx-native.vercel.app`.
+SampleVX domain: **open question for Charly** (OAuth uses `https://loopvx-native.vercel.app/mcp` meanwhile). The web app stays on `loopvx-native.vercel.app`.
 
 ## Setup (once, by the owner)
 
@@ -53,7 +53,32 @@ by `user_id` = `SAMPLEVX_MCP_USER_ID` (packs: `status = published`). RLS does no
 
 This connector does not touch Google: no scope, consent screen, redirect URI, Drive/Gmail/Calendar tool, or Google token; no Google data goes to a client.
 
-## Phase 2 (not built)
+## Per-user OAuth 2.1 (issue #195)
 
-OAuth 2.0 per user (Supabase Auth as authorization server, dynamic client registration, PKCE, user-scoped client + RLS, no service role), directory
-listing material, AI generation tools only with cost limits.
+For the Claude / ChatGPT connector. The static bearer token above stays as the owner's fallback (both scopes, `SAMPLEVX_MCP_USER_ID`). Same design as SoulVX.
+
+- **Edge Function `mcp-oauth`** (`supabase/functions/mcp-oauth`, no imports but Web Crypto: fast cold 401 and discovery). Endpoints on the issuer
+  `https://loopvx-native.vercel.app` (Vercel rewrites in `vercel.json` to `https://<ref>.supabase.co/functions/v1/...`):
+  `/.well-known/oauth-protected-resource` (+ `/mcp`), `/.well-known/oauth-authorization-server`, `POST /oauth/register` (DCR, public clients),
+  `POST /oauth/token`, `POST /oauth/revoke`, `POST /oauth/consent` (JSON API of the consent page), and `/mcp` → the `mcp` function.
+- **Consent page** `/mcp-connect` = static `public/mcp-connect.html|js|css` (Supabase's gateway turns HTML from a function into text/plain, so the page lives on Vercel).
+  The user signs in with the **SampleVX e-mail + password** (+ TOTP code when the account has one). **No Google sign-in.** The function verifies the login with
+  Supabase Auth itself and takes `sub` from there, never from the browser. It only accepts the call with the `Origin` of the consent page; CSP + `frame-ancestors 'none'` on the page.
+  A "Schreiben erlauben" tick (default on, only shown when the client asks for write) decides whether `samplevx:write` is granted.
+- **Rules**: PKCE **S256 only**, exact redirect URI match (https, or http on localhost/127.0.0.1/[::1]; unknown client or redirect never redirects), `resource` must be
+  `https://loopvx-native.vercel.app/mcp`. Codes: single use, 2 min, hashed; reuse revokes the grant. Access token: HS256 JWT, 15 min, `iss`, `aud` = resource, `sub` = user,
+  `scope` `samplevx:read` / `samplevx:write`. Refresh token: 256-bit random, only the SHA-256 is stored, rotates on every use (30 days), **reuse of a spent token revokes the grant**.
+  `/oauth/revoke` takes a refresh or access token and revokes the whole grant; a revoked grant also stops access tokens still valid (one lookup per tool call).
+  Open registration is capped at 10 000 clients.
+- **Scopes**: without `samplevx:write` the write tool is not in `tools/list` and a call answers HTTP 403 `insufficient_scope`. The `confirm: true` gate stays on top.
+- **Per user**: tools query with the token's `sub` (`user_id=eq.<sub>`); still the service role inside, so only that code protects the data (RLS does not).
+- **Google**: untouched. No Google OAuth, scope, token, Drive data or tool.
+- **Tables** (`supabase/mcp-oauth.sql` = `supabase/migrations/20261214000000_mcp_oauth.sql`, idempotent): `mcp_oauth_clients|grants|codes|refresh_tokens`, RLS on, no policy, rights revoked from anon/authenticated.
+- **Secrets**: `MCP_OAUTH_SECRET` (new, >= 32 random chars; changing it logs every client out). Optional `MCP_OAUTH_ISSUER`, `MCP_RESOURCE_URL`, `MCP_CONSENT_URL`.
+- **Own domain later** (`mcp.samplevx.app`): alias it to the same Vercel project, set `MCP_OAUTH_ISSUER=https://mcp.samplevx.app` (resource and consent URL follow), re-add the connector. No code change.
+
+Deploy order: see the PR description. Both functions: `supabase functions deploy mcp-oauth --no-verify-jwt` and `supabase functions deploy mcp --no-verify-jwt`.
+
+## Later
+
+Directory listing material, AI generation tools only with cost limits, a user-scoped client + RLS instead of the service role.

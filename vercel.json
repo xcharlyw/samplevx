@@ -10,5 +10,54 @@
     "api/stems.ts": {
       "maxDuration": 300
     }
-  }
+  },
+  "rewrites": [
+    {
+      "source": "/.well-known/oauth-protected-resource",
+      "destination": "https://imjsaqqbfpyegkkqcgzf.supabase.co/functions/v1/mcp-oauth/.well-known/oauth-protected-resource"
+    },
+    {
+      "source": "/.well-known/oauth-protected-resource/mcp",
+      "destination": "https://imjsaqqbfpyegkkqcgzf.supabase.co/functions/v1/mcp-oauth/.well-known/oauth-protected-resource/mcp"
+    },
+    {
+      "source": "/.well-known/oauth-authorization-server",
+      "destination": "https://imjsaqqbfpyegkkqcgzf.supabase.co/functions/v1/mcp-oauth/.well-known/oauth-authorization-server"
+    },
+    {
+      "source": "/oauth/:action(register|token|revoke|consent)",
+      "destination": "https://imjsaqqbfpyegkkqcgzf.supabase.co/functions/v1/mcp-oauth/oauth/:action"
+    },
+    {
+      "source": "/mcp",
+      "destination": "https://imjsaqqbfpyegkkqcgzf.supabase.co/functions/v1/mcp"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/(mcp-connect|mcp-connect.html|mcp-connect.js)",
+      "headers": [
+        {
+          "key": "Content-Security-Policy",
+          "value": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+        },
+        {
+          "key": "X-Frame-Options",
+          "value": "DENY"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "no-referrer"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "no-store"
+        },
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        }
+      ]
+    }
+  ]
 }

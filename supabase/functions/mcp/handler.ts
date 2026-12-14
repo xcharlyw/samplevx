@@ -1,14 +1,16 @@
-// SampleVX MCP server v1 (private, bearer token). Streamable HTTP, stateless, JSON answers only.
+// SampleVX MCP server v1. Streamable HTTP, stateless, JSON answers only. Two ways in: a per-user OAuth access token
+// (issue #195, issued by the Edge Function `mcp-oauth`, scope samplevx:read / samplevx:write) and the owner's static bearer token (fallback).
 // Plain TypeScript with no Deno or Node imports, so jest (tests/mcp.test.ts) and the Edge Function (index.ts) run the same code.
-// Env: SAMPLEVX_MCP_TOKEN (the client's bearer token), SAMPLEVX_MCP_USER_ID (whose data it is), SUPABASE_URL,
-// SUPABASE_SERVICE_ROLE_KEY. The token is never logged or answered. No Google API, token or scope is used here.
+// Env: SAMPLEVX_MCP_TOKEN + SAMPLEVX_MCP_USER_ID (static owner fallback), MCP_OAUTH_SECRET (+ optional issuer/resource) for OAuth,
+// SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY. Tokens are never logged or answered. No Google API, token or scope is used here.
+// @ts-ignore Deno needs the .ts extension, tsc does not allow it
+import { hasWrite, parseScope, resourceMetadataUrl, same, SCOPE_READ, SCOPE_WRITE, UUID, verifyAccessToken, type OAuthConfig } from '../_shared/oauth.ts';
 
-export type McpEnv = { token?: string; userId?: string; supabaseUrl?: string; serviceKey?: string };
+export type McpEnv = { token?: string; userId?: string; supabaseUrl?: string; serviceKey?: string; oauth?: OAuthConfig | null };
 type Fetch = typeof fetch;
 
 const PROTOCOLS = ['2025-06-18', '2025-03-26'];
 const SERVER = { name: 'samplevx', title: 'SampleVX', version: '1.0.0' };
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type Json = Record<string, unknown>;
 type Tool = { name: string; title: string; description: string; inputSchema: Json; annotations: Json };
@@ -72,13 +74,6 @@ const rpcError = (id: unknown, code: number, message: string) => reply({ jsonrpc
 const toolText = (text: string, isError = false) => ({ content: [{ type: 'text', text }], ...(isError ? { isError: true } : {}) });
 const toolJson = (data: unknown) => toolText(JSON.stringify(data, null, 2));
 
-/** Constant-time string comparison (no early exit on the first differing character). */
-function same(a: string, b: string): boolean {
-  let diff = a.length ^ b.length;
-  for (let i = 0; i < Math.max(a.length, b.length); i++) diff |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0);
-  return diff === 0;
-}
-
 class Db {
   constructor(private env: McpEnv, private f: Fetch) {}
   async rest(path: string, init: RequestInit = {}): Promise<unknown[] | null> {
@@ -94,9 +89,9 @@ const DRAFT_COLS = 'id,name,bpm,created_at';
 const PACK_COLS = 'id,title,artist,label,genre,bpm_min,bpm_max,key,description';
 const PROFILE_COLS = 'handle,display_name,genre,bio';
 
-async function callTool(name: string, args: Json, env: McpEnv, f: Fetch) {
+async function callTool(name: string, args: Json, userId: string, env: McpEnv, f: Fetch) {
   const db = new Db(env, f);
-  const uid = encodeURIComponent(env.userId!);
+  const uid = encodeURIComponent(userId);
   const failed = toolText('Die Daten konnten gerade nicht gelesen werden (server error).', true);
   switch (name) {
     case 'samplevx_list_projects': {
@@ -130,7 +125,7 @@ async function callTool(name: string, args: Json, env: McpEnv, f: Fetch) {
       const rows = await db.rest('mcp_project_drafts?on_conflict=user_id,name_key', {
         method: 'POST',
         headers: { Prefer: 'resolution=ignore-duplicates,return=representation' },
-        body: JSON.stringify({ user_id: env.userId, name: pname, name_key: pname.toLowerCase(), bpm }),
+        body: JSON.stringify({ user_id: userId, name: pname, name_key: pname.toLowerCase(), bpm }),
       });
       if (!rows) return toolText('The draft could not be saved (server error).', true);
       if (!rows[0]) return toolText(`A draft named "${pname}" already exists. Nothing was created.`);
@@ -141,14 +136,42 @@ async function callTool(name: string, args: Json, env: McpEnv, f: Fetch) {
   }
 }
 
-export async function handle(req: Request, env: McpEnv, f: Fetch = fetch): Promise<Response> {
+const isWriteTool = (t: Tool) => t.annotations.readOnlyHint !== true;
+
+type Principal = { userId: string; scope: string[]; grantId: string | null };
+
+function unauthorized(env: McpEnv, invalid: boolean): Response {
+  const meta = env.oauth ? `resource_metadata="${resourceMetadataUrl(env.oauth)}"` : '';
+  const challenge = ['Bearer', [invalid && env.oauth ? 'error="invalid_token"' : '', meta].filter(Boolean).join(', ')].join(' ').trim();
+  return new Response('Unauthorized', { status: 401, headers: { 'WWW-Authenticate': challenge } });
+}
+
+function insufficientScope(env: McpEnv): Response {
+  const meta = env.oauth ? `, resource_metadata="${resourceMetadataUrl(env.oauth)}"` : '';
+  return new Response(JSON.stringify({ error: 'insufficient_scope', error_description: `This tool needs the scope ${SCOPE_WRITE}.` }), {
+    status: 403,
+    headers: { 'Content-Type': 'application/json', 'WWW-Authenticate': `Bearer error="insufficient_scope", scope="${SCOPE_WRITE}"${meta}` },
+  });
+}
+
+export async function handle(req: Request, env: McpEnv, f: Fetch = fetch, nowMs: number = Date.now()): Promise<Response> {
   if (req.method !== 'POST') return new Response('Method not allowed', { status: 405, headers: { Allow: 'POST' } });
+  const staticOk = !!env.token && env.token.length >= 32 && !!env.userId && UUID.test(env.userId);
   // Not configured = 503 before anything is read or compared.
-  if (!env.token || env.token.length < 32 || !env.userId || !UUID.test(env.userId) || !env.supabaseUrl || !env.serviceKey) {
-    return new Response('MCP server is not configured', { status: 503 });
-  }
+  if ((!staticOk && !env.oauth) || !env.supabaseUrl || !env.serviceKey) return new Response('MCP server is not configured', { status: 503 });
+  // Fast path: no token = 401 at once, nothing else is awaited (a slow cold 401 timed out SoulVX's connector).
   const given = /^Bearer\s+(.+)$/i.exec(req.headers.get('authorization') ?? '')?.[1]?.trim() ?? '';
-  if (!given || !same(given, env.token)) return new Response('Unauthorized', { status: 401, headers: { 'WWW-Authenticate': 'Bearer' } });
+  if (!given) return unauthorized(env, false);
+
+  let who: Principal | null = null;
+  if (staticOk && same(given, env.token!)) {
+    who = { userId: env.userId!, scope: [SCOPE_READ, SCOPE_WRITE], grantId: null }; // the owner's fallback token
+  } else if (env.oauth && given.split('.').length === 3) {
+    const c = await verifyAccessToken(env.oauth, given, Math.floor(nowMs / 1000));
+    if (c) who = { userId: c.sub, scope: parseScope(c.scope), grantId: c.gid };
+  }
+  if (!who) return unauthorized(env, true);
+  const canWrite = hasWrite(who.scope);
 
   let msg: { jsonrpc?: string; id?: unknown; method?: string; params?: Json };
   try {
@@ -168,13 +191,22 @@ export async function handle(req: Request, env: McpEnv, f: Fetch = fetch): Promi
     case 'ping':
       return reply({ jsonrpc: '2.0', id: msg.id, result: {} });
     case 'tools/list':
-      return reply({ jsonrpc: '2.0', id: msg.id, result: { tools: TOOLS } });
+      // Without the write scope the write tools are not shown at all.
+      return reply({ jsonrpc: '2.0', id: msg.id, result: { tools: TOOLS.filter((t) => canWrite || !isWriteTool(t)) } });
     case 'tools/call': {
       const name = msg.params?.name;
       const args = (msg.params?.arguments ?? {}) as Json;
-      if (typeof name !== 'string' || !TOOLS.some((t) => t.name === name)) return rpcError(msg.id, -32602, 'Unknown tool');
+      const tool = TOOLS.find((t) => t.name === name);
+      if (typeof name !== 'string' || !tool) return rpcError(msg.id, -32602, 'Unknown tool');
+      if (isWriteTool(tool) && !canWrite) return insufficientScope(env);
+      if (who.grantId) {
+        // The access token lives 15 minutes, but a revoked grant ends it at once.
+        const grant = await new Db(env, f).rest(`mcp_oauth_grants?id=eq.${who.grantId}&user_id=eq.${encodeURIComponent(who.userId)}&revoked_at=is.null&select=id&limit=1`);
+        if (!grant) return new Response('Service unavailable', { status: 503 });
+        if (!grant[0]) return unauthorized(env, true);
+      }
       try {
-        return reply({ jsonrpc: '2.0', id: msg.id, result: await callTool(name, args, env, f) });
+        return reply({ jsonrpc: '2.0', id: msg.id, result: await callTool(name, args, who.userId, env, f) });
       } catch {
         return reply({ jsonrpc: '2.0', id: msg.id, result: toolText('Internal error.', true) });
       }
