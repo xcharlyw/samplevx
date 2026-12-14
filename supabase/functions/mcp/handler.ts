@@ -7,7 +7,7 @@
 import { hasWrite, parseScope, resourceMetadataUrl, same, SCOPE_READ, SCOPE_WRITE, UUID, verifyAccessToken, type OAuthConfig } from '../_shared/oauth.ts';
 
 // @ts-ignore Deno needs the .ts extension, tsc does not allow it
-import { buildProject, convertNotes, noteSummary, ROLES, summarizeProject, MAX_BARS, MAX_NOTES, type Note, type Project, type Role } from '../_shared/music.ts';
+import { buildProject, convertNotes, noteSummary, ROLES, summarizeProject, MAX_BARS, MAX_NOTES, MAX_SECTIONS, MAX_SECTION_BARS, MAX_SONG_BARS, arrangeProject, type ArrangeOp, type Note, type Project, type Role } from '../_shared/music.ts';
 
 export type McpEnv = { token?: string; userId?: string; supabaseUrl?: string; serviceKey?: string; oauth?: OAuthConfig | null };
 type Fetch = typeof fetch;
@@ -92,7 +92,7 @@ export const TOOLS: Tool[] = [
     name: 'samplevx_build_project',
     title: 'Build a starter project from structured parameters',
     description:
-      'Builds a whole starter project draft: title, genre, BPM, key and tracks. Each track has a role (kick, bass, lead, chords, hats, clap, fx, vocal), an optional sound (a Starter-Kit sound; if it does not exist the closest one is used and the substitution is reported), a drum pattern (16 steps per bar, "x---x---x---x---", X = accent) or notes, volume and pan. Writes nothing unless confirm is true. A project with the same name is only replaced with replace: true (and confirm).',
+      'Builds a whole starter project draft: title, genre, BPM, key and tracks. Each track has a role (kick, bass, lead, chords, hats, clap, fx, vocal), an optional sound (a Starter-Kit sound; if it does not exist the closest one is used and the substitution is reported), a drum pattern (16 steps per bar, "x---x---x---x---", X = accent) or notes, volume and pan. For a whole song give sections (intro, build, drop, break, outro ... with bars): the pattern or notes of a track (its loop of `bars` bars) repeat over each section it plays in; plays_in picks the sections, variants gives one section its own pattern or notes (a fill, a different drop). Sections become markers and one clip per section. Writes nothing unless confirm is true. A project with the same name is only replaced with replace: true (and confirm).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -101,6 +101,18 @@ export const TOOLS: Tool[] = [
         bpm: { type: 'integer', minimum: 40, maximum: 250, description: 'Default 155' },
         key: { type: 'string', description: 'e.g. "F minor", "Am", "C major". Default E minor' },
         bars: { type: 'integer', minimum: 1, maximum: MAX_BARS, description: 'Default clip length in bars (default 8)' },
+        sections: {
+          type: 'array',
+          minItems: 1,
+          maxItems: MAX_SECTIONS,
+          description: `The song in order, e.g. [{"name":"Intro","bars":16},{"name":"Drop","bars":32}]. Up to ${MAX_SONG_BARS} bars in all.`,
+          items: {
+            type: 'object',
+            properties: { name: { type: 'string', maxLength: 40 }, bars: { type: 'integer', minimum: 1, maximum: MAX_SECTION_BARS } },
+            required: ['name', 'bars'],
+            additionalProperties: false,
+          },
+        },
         tracks: {
           type: 'array',
           minItems: 1,
@@ -113,7 +125,13 @@ export const TOOLS: Tool[] = [
               sound: { type: 'string', description: 'Starter-Kit sound, e.g. "Kick 01 Hard" or "starter:Kick_01_Hard"' },
               pattern: { description: 'Drum steps: string of 16 steps per bar (x hit, X accent, - rest) or a list of step numbers' },
               notes: NOTES_SCHEMA,
-              bars: { type: 'integer', minimum: 1, maximum: MAX_BARS },
+              bars: { type: 'integer', minimum: 1, maximum: MAX_BARS, description: 'Length of the pattern / notes loop in bars. With sections it repeats over each section.' },
+              plays_in: { type: 'array', items: { type: 'string' }, description: 'Section names this track plays in (default: all). Needs sections.' },
+              variants: {
+                type: 'object',
+                description: 'Needs sections. Section name -> its own { pattern | notes, bars? } instead of the track loop (bars default: the whole section).',
+                additionalProperties: { type: 'object', properties: { pattern: {}, notes: NOTES_SCHEMA, bars: { type: 'integer', minimum: 1, maximum: MAX_SECTION_BARS } }, additionalProperties: false },
+              },
               volume: { type: 'number', minimum: 0, maximum: 1.5, description: '1 = 0 dB, default 0.8' },
               pan: { type: 'number', minimum: -1, maximum: 1 },
             },
@@ -133,7 +151,7 @@ export const TOOLS: Tool[] = [
     name: 'samplevx_write_midi',
     title: 'Write MIDI notes into a track',
     description:
-      'Writes notes into a MIDI track of a project draft (bassline, lead, chords). Pitch = MIDI number or note name (C3 = 60). Position and length in beats (4 per bar) or 16th steps. mode "append" adds to the clip (rejects overlaps of the same pitch); mode "replace" overwrites the clip\'s notes and writes nothing unless confirm is true. Returns note count, pitch range and bars.',
+      'Writes notes into a MIDI track of a project draft (bassline, lead, chords). Pitch = MIDI number or note name (C3 = 60). Position and length in beats (4 per bar) or 16th steps. mode "append" adds to the clip (rejects overlaps of the same pitch); mode "replace" overwrites the clip\'s notes and writes nothing unless confirm is true. With start_bar it edits (or adds) the clip that starts at that bar, so one track can hold different material per section. Returns note count, pitch range and bars.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -142,6 +160,7 @@ export const TOOLS: Tool[] = [
         role: { type: 'string', enum: ROLES, description: 'Alternative to track_id when exactly one track has this role' },
         notes: NOTES_SCHEMA,
         bars: { type: 'integer', minimum: 1, maximum: MAX_BARS, description: 'Clip length in bars (default: the existing clip, else 4)' },
+        start_bar: { type: 'integer', minimum: 1, maximum: MAX_SONG_BARS, description: 'Bar (1 = song start) where the clip starts. Needed when the track has several clips; a new clip is made if none starts there.' },
         mode: { type: 'string', enum: ['append', 'replace'], description: 'Default append' },
         confirm: { type: 'boolean', description: 'Required for replace.' },
       },
@@ -149,6 +168,41 @@ export const TOOLS: Tool[] = [
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+  },
+  {
+    name: 'samplevx_arrange',
+    title: 'Arrange a project draft: copy clips, set sections',
+    description:
+      'Arranges a project draft without touching its notes. ops: {"op":"copy","track_id"|"role","from_bar":1,"to_bar":33,"times":1} copies the clip that starts at from_bar to to_bar (repeated back to back `times` times; rejects overlaps); {"op":"section","name":"Drop","bar":33} sets a section marker (the same name moves it); {"op":"remove_section","name":"Drop"}. Bars count from 1. All ops are checked first; nothing is written if one fails.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project_id: { type: 'string' },
+        ops: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 64,
+          items: {
+            type: 'object',
+            properties: {
+              op: { type: 'string', enum: ['copy', 'section', 'remove_section'] },
+              track_id: { type: 'string' },
+              role: { type: 'string', enum: ROLES },
+              from_bar: { type: 'integer', minimum: 1, maximum: MAX_SONG_BARS },
+              to_bar: { type: 'integer', minimum: 1, maximum: MAX_SONG_BARS },
+              times: { type: 'integer', minimum: 1, maximum: 64 },
+              name: { type: 'string', maxLength: 40 },
+              bar: { type: 'integer', minimum: 1, maximum: MAX_SONG_BARS },
+            },
+            required: ['op'],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ['project_id', 'ops'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   },
 ];
 
@@ -263,10 +317,21 @@ async function callTool(name: string, args: Json, userId: string, env: McpEnv, f
       if (hits.length !== 1) return toolText(hits.length ? `${hits.length} tracks have the role "${role}": use track_id.` : 'No such track. Use the ids from samplevx_get_project.', true);
       const track = hits[0];
       if (track.kind !== 'midi') return toolText(`Track "${track.name}" is an audio track and takes no notes.`, true);
-      const clip = track.clips.find((c) => c.notes);
+      const noteClips = track.clips.filter((c) => c.notes);
+      let startBar = 0;
+      let clip: (typeof noteClips)[number] | undefined = noteClips[0];
+      if (args.start_bar !== undefined) {
+        if (typeof args.start_bar !== 'number' || !Number.isInteger(args.start_bar) || args.start_bar < 1 || args.start_bar > MAX_SONG_BARS) return toolText(`start_bar must be a whole number 1-${MAX_SONG_BARS}.`, true);
+        startBar = args.start_bar - 1;
+        clip = noteClips.find((c) => c.start === startBar);
+      } else if (noteClips.length > 1) {
+        return toolText(`Track "${track.name}" has ${noteClips.length} clips (start bars ${noteClips.map((c) => c.start + 1).join(', ')}): give start_bar.`, true);
+      }
+      if (clip && args.start_bar === undefined) startBar = clip.start;
       const bars = args.bars === undefined ? (clip?.length ?? 4) : args.bars;
       if (typeof bars !== 'number' || !Number.isInteger(bars) || bars < 1 || bars > MAX_BARS) return toolText(`bars must be a whole number 1-${MAX_BARS}.`, true);
       if (mode === 'append' && clip && bars < clip.length) return toolText(`bars (${bars}) is shorter than the existing clip (${clip.length}). Use mode "replace" to shorten it.`, true);
+      if (track.clips.some((c) => c !== clip && c.start < startBar + bars && startBar < c.start + c.length) && (!clip || bars > clip.length)) return toolText(`A new clip at bar ${startBar + 1} (${bars} bars) would overlap another clip of this track. Choose another start_bar or bars.`, true);
       const conv = convertNotes(args.notes, bars);
       let merged: Note[] = conv.notes;
       if (!conv.errors.length && mode === 'append' && clip?.notes?.length) {
@@ -280,7 +345,7 @@ async function callTool(name: string, args: Json, userId: string, env: McpEnv, f
       if (mode === 'replace' && args.confirm !== true) {
         return toolText(`Not written yet. REPLACE would delete the ${clip?.notes?.length ?? 0} existing notes of "${track.name}" and write ${merged.length} new ones. Ask the user; if yes, call again with mode: "replace" and confirm: true.`);
       }
-      const nextClip = { ...(clip ?? { id: newClipId(), sampleId: '', start: 0, offset: 0 }), length: bars, notes: merged };
+      const nextClip = { ...(clip ?? { id: newClipId(), sampleId: '', start: startBar, offset: 0 }), length: bars, notes: merged };
       const next: Project = { ...project, updatedAt: Date.now(), tracks: project.tracks.map((t) => (t === track ? { ...t, clips: clip ? t.clips.map((c) => (c === clip ? nextClip : c)) : [...t.clips, nextClip] } : t)) };
       // Only write when nobody changed the project since it was read (updated_at), so two edits never overwrite each other.
       const guard = row.updated_at ? `&updated_at=eq.${encodeURIComponent(row.updated_at)}` : '';
@@ -292,6 +357,26 @@ async function callTool(name: string, args: Json, userId: string, env: McpEnv, f
       if (!saved) return toolText('The notes could not be saved (server error).', true);
       if (!saved[0]) return toolText('The project changed in the meantime. Read it again with samplevx_get_project and retry.', true);
       return toolJson({ written: { project: project.name, track: track.name, track_id: track.id, mode, added: conv.notes.length, ...noteSummary(merged, bars) } });
+    }
+    case 'samplevx_arrange': {
+      if (typeof args.project_id !== 'string' || !UUID.test(args.project_id)) return toolText('project_id must be a project id from samplevx_list_projects.', true);
+      if (!Array.isArray(args.ops) || !args.ops.length || args.ops.length > 64) return toolText('ops must be a list of 1 to 64 operations.', true);
+      const rows = (await db.rest(`mcp_project_drafts?user_id=eq.${uid}&id=eq.${args.project_id}&select=${DRAFT_COLS}&limit=1`)) as Row[] | null;
+      if (!rows) return failed;
+      const row = rows[0];
+      if (!row) return toolText('No project with this id.', true);
+      if (!row.data) return toolText('This is a plain draft without tracks. Build it with samplevx_build_project first.', true);
+      const result = arrangeProject(row.data, args.ops as ArrangeOp[], newClipId);
+      if (result.errors.length) return toolText(`Nothing written. Fix and call again:\n- ${result.errors.slice(0, 20).join('\n- ')}`, true);
+      const guard = row.updated_at ? `&updated_at=eq.${encodeURIComponent(row.updated_at)}` : '';
+      const saved = (await db.rest(`mcp_project_drafts?user_id=eq.${uid}&id=eq.${row.id}${guard}`, {
+        method: 'PATCH',
+        headers: { Prefer: 'return=representation' },
+        body: JSON.stringify({ data: { ...result.project, updatedAt: Date.now() }, updated_at: new Date().toISOString() }),
+      })) as Row[] | null;
+      if (!saved) return toolText('The arrangement could not be saved (server error).', true);
+      if (!saved[0]) return toolText('The project changed in the meantime. Read it again with samplevx_get_project and retry.', true);
+      return toolJson({ arranged: { project: row.data.name, applied: result.applied, ...summarizeProject(result.project, saved[0]).arrangement } });
     }
     default:
       return null;

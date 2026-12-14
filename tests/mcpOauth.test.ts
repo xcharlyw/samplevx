@@ -361,7 +361,7 @@ describe('MCP endpoint with OAuth', () => {
     const be = fakeBackend();
     const { tok } = await fullFlow(be, true);
     const list = await (await mcp(rpc('tools/list', undefined, tok.access_token), menv(be), be.f, NOW)).json();
-    expect(list.result.tools).toHaveLength(7);
+    expect(list.result.tools).toHaveLength(8);
     const ask = await (await mcp(rpc('tools/call', { name: 'samplevx_create_project', arguments: { name: 'Neu' } }, tok.access_token), menv(be), be.f, NOW)).json();
     expect(ask.result.content[0].text).toContain('confirm: true');
     expect(be.t.mcp_project_drafts).toHaveLength(0);
@@ -390,7 +390,7 @@ describe('MCP endpoint with OAuth', () => {
   it('keeps the static owner token as a fallback with both scopes, and works without OAuth configured', async () => {
     const be = fakeBackend();
     const list = await (await mcp(rpc('tools/list', undefined, STATIC), menv(be), be.f, NOW)).json();
-    expect(list.result.tools).toHaveLength(7);
+    expect(list.result.tools).toHaveLength(8);
     const noOauth: McpEnv = { ...menv(be), oauth: null };
     expect((await mcp(rpc('tools/list', undefined, STATIC), noOauth, be.f, NOW)).status).toBe(200);
     const plain = await mcp(rpc('tools/list', undefined, 'nope'), noOauth, be.f, NOW);
