@@ -239,7 +239,8 @@ async function callTool(name: string, args: Json, userId: string, env: McpEnv, f
       const rows = (await db.rest(exists[0] ? `mcp_project_drafts?user_id=eq.${uid}&id=eq.${exists[0].id}` : 'mcp_project_drafts?on_conflict=user_id,name_key', {
         method: exists[0] ? 'PATCH' : 'POST',
         headers: { Prefer: exists[0] ? 'return=representation' : 'resolution=ignore-duplicates,return=representation' },
-        body: JSON.stringify(exists[0] ? body : { user_id: userId, ...body, data: { ...p } }),
+        // The row takes the project's id, so a later replace keeps it and the app updates the same project instead of adding a copy.
+        body: JSON.stringify(exists[0] ? body : { id: p.id, user_id: userId, ...body }),
       })) as Row[] | null;
       if (!rows) return toolText('The project could not be saved (server error).', true);
       if (!rows[0]) return toolText(`A project named "${p.name}" already exists. Nothing was written.`);

@@ -201,6 +201,9 @@ describe('build_project + read + write_midi', () => {
     const ok = await call(db, 'samplevx_build_project', STARTER_ARGS);
     expect(ok.json().created.tracks).toHaveLength(3);
     expect(db.drafts).toHaveLength(1);
+    const projectId = () => (db.drafts[0].data as { id: string }).id;
+    expect(projectId()).toBe(db.drafts[0].id);
+    const firstId = projectId();
     const again = await call(db, 'samplevx_build_project', STARTER_ARGS);
     expect(again.text).toContain('already exists');
     const noConfirm = await call(db, 'samplevx_build_project', { ...STARTER_ARGS, replace: true, confirm: undefined });
@@ -209,6 +212,7 @@ describe('build_project + read + write_midi', () => {
     const rep = await call(db, 'samplevx_build_project', { ...STARTER_ARGS, replace: true, bpm: 150 });
     expect(rep.json().created.replaced).toBe(true);
     expect(db.drafts[0].bpm).toBe(150);
+    expect(projectId()).toBe(firstId); // the app updates the same project
     expect(db.drafts).toHaveLength(1);
   });
 
