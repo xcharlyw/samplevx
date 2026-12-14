@@ -12,3 +12,7 @@ create table if not exists public.mcp_project_drafts (
 );
 alter table public.mcp_project_drafts enable row level security;
 revoke all on public.mcp_project_drafts from anon, authenticated;
+
+-- Issue #197: the draft can hold a whole project (the app's Project JSON: tracks, MIDI clips, notes) built through the MCP tools.
+alter table public.mcp_project_drafts add column if not exists data jsonb;
+alter table public.mcp_project_drafts add column if not exists updated_at timestamptz not null default now();

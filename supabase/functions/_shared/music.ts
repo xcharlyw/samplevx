@@ -1,0 +1,343 @@
+// Pure music logic of the MCP tools (issue #197): note names, step patterns, note validation, the Starter-Kit catalogue and the
+// project built from structured parameters. No imports (the Edge Function and jest run the same code).
+// The data is the app's own `Project` / `Track` / `Clip` / `Note` shape (src/types.ts): positions in BARS (4/4, 0-based), a note's start
+// is relative to its clip, velocity 0..1, pitch = MIDI number with C3 = 60 (Ableton naming). tests/mcpMusic.test.ts checks the output
+// against the app's real createProject / createTrack / withSamplerSample, so this does not drift into a parallel data model.
+
+export type Role = 'kick' | 'bass' | 'lead' | 'chords' | 'hats' | 'clap' | 'fx' | 'vocal';
+export const ROLES: Role[] = ['kick', 'bass', 'lead', 'chords', 'hats', 'clap', 'fx', 'vocal'];
+
+export type NoteIn = { pitch?: unknown; start_beat?: unknown; start_step?: unknown; length_beats?: unknown; length_steps?: unknown; velocity?: unknown };
+export type Note = { pitch: number; start: number; length: number; velocity: number };
+
+export const MAX_NOTES = 2000;
+export const MAX_BARS = 64;
+export const STEPS_PER_BAR = 16;
+const BEATS_PER_BAR = 4;
+const MIN_LEN_BARS = 1 / 64;
+
+// ------------------------------------------------------------------ pitch
+
+const SEMI: Record<string, number> = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 };
+
+/** 60 or "C3" / "f#2" / "Bb-1" -> MIDI number (C3 = 60 like Ableton, so C-2 = 0 and G8 = 127), else null. */
+export function pitchOf(v: unknown): number | null {
+  if (typeof v === 'number') return Number.isInteger(v) && v >= 0 && v <= 127 ? v : null;
+  if (typeof v !== 'string') return null;
+  const t = v.trim();
+  if (/^\d+$/.test(t)) return pitchOf(Number(t));
+  const m = /^([A-Ga-g])([#b♯♭]?)(-?\d)$/.exec(t);
+  if (!m) return null;
+  const acc = m[2] === '#' || m[2] === '♯' ? 1 : m[2] === 'b' || m[2] === '♭' ? -1 : 0;
+  const p = (Number(m[3]) + 2) * 12 + SEMI[m[1].toLowerCase()] + acc;
+  return p >= 0 && p <= 127 ? p : null;
+}
+
+const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+export const pitchName = (p: number) => `${NAMES[p % 12]}${Math.floor(p / 12) - 2}`;
+
+// ------------------------------------------------------------------ notes
+
+const round = (n: number) => Math.round(n * 1e6) / 1e6;
+const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+
+/**
+ * Converts the tool's notes (beats or 16th steps, from the clip start) to the app's notes (bars) and checks them:
+ * pitch 0..127, start >= 0, a note inside the clip, length > 0, velocity 0..1 (or 1..127 = MIDI, divided), no two notes of the same
+ * pitch that overlap (different pitches may: chords). Returns every problem, not only the first.
+ */
+export function convertNotes(input: unknown, clipBars: number): { notes: Note[]; errors: string[] } {
+  const errors: string[] = [];
+  if (!Array.isArray(input)) return { notes: [], errors: ['notes must be a list.'] };
+  if (input.length > MAX_NOTES) return { notes: [], errors: [`At most ${MAX_NOTES} notes per call.`] };
+  const notes: Note[] = [];
+  input.forEach((raw, i) => {
+    const at = `notes[${i}]`;
+    if (!raw || typeof raw !== 'object') return void errors.push(`${at}: must be an object.`);
+    const n = raw as NoteIn;
+    const pitch = pitchOf(n.pitch);
+    if (pitch === null) return void errors.push(`${at}: pitch must be a MIDI number 0-127 or a note name like "F2" (C3 = 60).`);
+    const hasBeat = n.start_beat !== undefined, hasStep = n.start_step !== undefined;
+    if (hasBeat === hasStep) return void errors.push(`${at}: give exactly one of start_beat or start_step.`);
+    const startBeats = hasBeat ? num(n.start_beat) : num(n.start_step) === null ? null : num(n.start_step)! / 4;
+    if (startBeats === null || startBeats < 0) return void errors.push(`${at}: start must be a number >= 0.`);
+    const lb = n.length_beats !== undefined, ls = n.length_steps !== undefined;
+    if (lb === ls) return void errors.push(`${at}: give exactly one of length_beats or length_steps.`);
+    const lenBeats = lb ? num(n.length_beats) : num(n.length_steps) === null ? null : num(n.length_steps)! / 4;
+    if (lenBeats === null || lenBeats <= 0) return void errors.push(`${at}: length must be a number > 0.`);
+    let vel = n.velocity === undefined ? 0.8 : num(n.velocity);
+    if (vel === null || vel <= 0 || vel > 127) return void errors.push(`${at}: velocity must be 0..1 (or 1..127).`);
+    if (vel > 1) vel = vel / 127;
+    const start = round(startBeats / BEATS_PER_BAR);
+    const length = round(lenBeats / BEATS_PER_BAR);
+    if (length < MIN_LEN_BARS - 1e-9) return void errors.push(`${at}: shorter than a 64th note.`);
+    if (start + length > clipBars + 1e-9) return void errors.push(`${at}: ends after bar ${clipBars} (the clip is ${clipBars} bars long).`);
+    notes.push({ pitch, start, length, velocity: round(vel) });
+  });
+  const byPitch = new Map<number, Note[]>();
+  for (const n of notes) byPitch.set(n.pitch, [...(byPitch.get(n.pitch) ?? []), n]);
+  for (const [p, list] of byPitch) {
+    list.sort((a, b) => a.start - b.start);
+    for (let i = 1; i < list.length; i++) {
+      if (list[i].start < list[i - 1].start + list[i - 1].length - 1e-9) errors.push(`Overlap: two ${pitchName(p)} notes at beat ${round(list[i].start * 4)} (same pitch must not overlap).`);
+    }
+  }
+  notes.sort((a, b) => a.start - b.start || a.pitch - b.pitch);
+  return { notes, errors };
+}
+
+export function noteSummary(notes: Note[], clipBars: number) {
+  if (!notes.length) return { note_count: 0, bars: clipBars };
+  const ps = notes.map((n) => n.pitch);
+  const lo = Math.min(...ps), hi = Math.max(...ps);
+  const end = Math.max(...notes.map((n) => n.start + n.length));
+  return {
+    note_count: notes.length,
+    pitch_range: { low: pitchName(lo), high: pitchName(hi), low_midi: lo, high_midi: hi },
+    bars: clipBars,
+    bars_used: Math.ceil(end - 1e-9),
+    polyphonic: notes.some((a, i) => notes.some((b, j) => i !== j && a.start < b.start + b.length - 1e-9 && b.start < a.start + a.length - 1e-9)),
+  };
+}
+
+// ------------------------------------------------------------------ step patterns
+
+/**
+ * A drum pattern: a string of 16th steps ("x---x---x---x---": x = hit, X = accent, - . _ = rest), a list of step indexes ([0,4,8,12]) or a
+ * list of booleans. 16 steps = one bar and the pattern repeats over the clip; 32 = two bars, and so on. Returns step indexes + accents.
+ */
+export function parseSteps(p: unknown): { steps: { step: number; accent: boolean }[]; length: number } | string {
+  if (typeof p === 'string') {
+    const s = p.replace(/[\s|]/g, '');
+    if (!s || !/^[xX.\-_0]+$/.test(s)) return 'pattern string may only contain x X - . _ (and | or spaces).';
+    if (s.length % STEPS_PER_BAR) return `pattern needs a multiple of ${STEPS_PER_BAR} steps (it has ${s.length}).`;
+    return { steps: [...s].flatMap((c, step) => (c === 'x' || c === 'X' ? [{ step, accent: c === 'X' }] : [])), length: s.length };
+  }
+  if (Array.isArray(p) && p.length && p.every((v) => typeof v === 'boolean')) {
+    if (p.length % STEPS_PER_BAR) return `pattern needs a multiple of ${STEPS_PER_BAR} steps (it has ${p.length}).`;
+    return { steps: (p as boolean[]).flatMap((v, step) => (v ? [{ step, accent: false }] : [])), length: p.length };
+  }
+  if (Array.isArray(p) && p.every((v) => Number.isInteger(v) && (v as number) >= 0)) {
+    const idx = [...new Set(p as number[])].sort((a, b) => a - b);
+    const length = Math.max(STEPS_PER_BAR, Math.ceil((((idx[idx.length - 1] ?? 0) + 1) / STEPS_PER_BAR)) * STEPS_PER_BAR);
+    return { steps: idx.map((step) => ({ step, accent: false })), length };
+  }
+  return 'pattern must be a string like "x---x---x---x---", a list of step numbers or a list of booleans.';
+}
+
+/** The pattern repeated over `bars` bars as notes on `pitch`. A hit lasts a 16th (a drum sample plays out by itself). */
+export function patternNotes(steps: { step: number; accent: boolean }[], length: number, bars: number, pitch = 60): Note[] {
+  const out: Note[] = [];
+  const total = bars * STEPS_PER_BAR;
+  for (let base = 0; base < total; base += length) {
+    for (const s of steps) {
+      const at = base + s.step;
+      if (at >= total) continue;
+      out.push({ pitch, start: round(at / STEPS_PER_BAR), length: round(1 / STEPS_PER_BAR), velocity: s.accent ? 1 : 0.8 });
+    }
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------ Starter-Kit
+
+export type StarterSound = { id: string; name: string; group: 'kick' | 'hats' | 'perc' | 'bass' | 'synth'; key?: string };
+// Mirrors public/starter/manifest.json (the test compares them). Ids are the library ids `starter:<file without .wav>`.
+export const STARTER: StarterSound[] = [
+  { id: 'starter:Kick_01_Hard', name: 'Kick 01 Hard', group: 'kick' },
+  { id: 'starter:Kick_02_Rumble', name: 'Kick 02 Rumble', group: 'kick' },
+  { id: 'starter:Kick_03_Bounce', name: 'Kick 03 Bounce', group: 'kick' },
+  { id: 'starter:Kick_04_Groove', name: 'Kick 04 Groove', group: 'kick' },
+  { id: 'starter:Kick_05_Schranz', name: 'Kick 05 Schranz', group: 'kick' },
+  { id: 'starter:Hat_01_Closed', name: 'Hat 01 Closed', group: 'hats' },
+  { id: 'starter:Hat_02_Closed_Tight', name: 'Hat 02 Closed Tight', group: 'hats' },
+  { id: 'starter:Hat_03_Open', name: 'Hat 03 Open', group: 'hats' },
+  { id: 'starter:Hat_04_Open_Long', name: 'Hat 04 Open Long', group: 'hats' },
+  { id: 'starter:Hat_05_Shaker', name: 'Hat 05 Shaker', group: 'hats' },
+  { id: 'starter:Perc_01_Clap', name: 'Perc 01 Clap', group: 'perc' },
+  { id: 'starter:Perc_02_Clap_Long', name: 'Perc 02 Clap Long', group: 'perc' },
+  { id: 'starter:Perc_03_Snare', name: 'Perc 03 Snare', group: 'perc' },
+  { id: 'starter:Perc_04_Tom', name: 'Perc 04 Tom', group: 'perc' },
+  { id: 'starter:Perc_05_Rim', name: 'Perc 05 Rim', group: 'perc' },
+  { id: 'starter:Bass_01_155_Fmin', name: 'Bass 01 Rumble', group: 'bass', key: 'F minor' },
+  { id: 'starter:Bass_02_155_Fmin', name: 'Bass 02 Offbeat', group: 'bass', key: 'F minor' },
+  { id: 'starter:Bass_03_155_Gmin', name: 'Bass 03 Bounce', group: 'bass', key: 'G minor' },
+  { id: 'starter:Bass_04_155_Amin', name: 'Bass 04 Rolling', group: 'bass', key: 'A minor' },
+  { id: 'starter:Bass_05_155_Dmin', name: 'Bass 05 Schranz', group: 'bass', key: 'D minor' },
+  { id: 'starter:Synth_01_155_Fmin', name: 'Synth 01 Stab', group: 'synth', key: 'F minor' },
+  { id: 'starter:Synth_02_155_Fmin', name: 'Synth 02 Hook', group: 'synth', key: 'F minor' },
+  { id: 'starter:Synth_03_155_Gmin', name: 'Synth 03 Arp', group: 'synth', key: 'G minor' },
+  { id: 'starter:Synth_04_155_Amin', name: 'Synth 04 Screech', group: 'synth', key: 'A minor' },
+  { id: 'starter:Synth_05_155_Dmin', name: 'Synth 05 Pad', group: 'synth', key: 'D minor' },
+];
+
+const ROLE_GROUP: Record<Role, StarterSound['group'] | null> = { kick: 'kick', hats: 'hats', clap: 'perc', bass: 'bass', lead: 'synth', chords: 'synth', fx: 'synth', vocal: null };
+const ROLE_DEFAULT_WORD: Partial<Record<Role, string>> = { kick: 'hard', hats: 'closed', clap: 'clap', fx: 'screech', lead: 'hook', chords: 'stab' };
+const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+/** "F minor" / "Fm" / "F#min" -> "F minor"; major keys stay "C major". Unknown -> null. */
+export function normKey(k: unknown): string | null {
+  if (typeof k !== 'string') return null;
+  const m = /^\s*([A-Ga-g])([#b]?)\s*([Mm]inor|[Mm]in|m|[Mm]ajor|[Mm]aj|M)?\s*$/.exec(k);
+  if (!m) return null;
+  const minor = m[3] === 'm' || /^min/i.test(m[3] ?? '');
+  return `${m[1].toUpperCase()}${m[2]} ${minor ? 'minor' : 'major'}`;
+}
+
+export type SoundPick = { id: string; name: string; requested?: string; substituted: boolean; reason?: string };
+
+/** The Starter sound for a role. An exact id/name/file match wins; otherwise the closest by words, then the role's default (key-matching first). */
+export function pickSound(role: Role, requested: unknown, key: string | null): SoundPick | null {
+  const group = ROLE_GROUP[role];
+  if (!group) return null;
+  const pool = STARTER.filter((s) => s.group === group);
+  const want = typeof requested === 'string' && requested.trim() ? requested.trim() : null;
+  if (want) {
+    const w = norm(want).replace(/^starter /, '');
+    const hit = STARTER.find((s) => s.id.toLowerCase() === want.toLowerCase() || norm(s.name) === w || norm(s.id.slice(8)) === w);
+    if (hit) return { id: hit.id, name: hit.name, substituted: false };
+    const words = w.split(' ').filter((x) => x.length > 1);
+    const scored = pool.map((s) => ({ s, n: words.filter((x) => norm(s.name).includes(x) || norm(s.id).includes(x)).length })).sort((a, b) => b.n - a.n);
+    const best = scored[0];
+    if (best && best.n > 0) return { id: best.s.id, name: best.s.name, requested: want, substituted: true, reason: `"${want}" is not in the Starter-Kit; closest ${group} sound.` };
+  }
+  const word = ROLE_DEFAULT_WORD[role];
+  const pick = (key && pool.find((s) => s.key === key)) || (word && pool.find((s) => norm(s.name).includes(word))) || pool[0];
+  return { id: pick.id, name: pick.name, ...(want ? { requested: want } : {}), substituted: !!want, ...(want ? { reason: `"${want}" is not in the Starter-Kit; default ${role} sound.` } : {}) };
+}
+
+// ------------------------------------------------------------------ project
+
+const COLORS = { kick: '#ff5a36', top: '#ffc53d', synth: '#3dd6ff', vocal: '#c6ff3d', other: '#b28cff' } as const;
+const CATEGORY: Record<Role, keyof typeof COLORS> = { kick: 'kick', bass: 'synth', lead: 'synth', chords: 'synth', hats: 'top', clap: 'top', fx: 'other', vocal: 'vocal' };
+const ROLE_LABEL: Record<Role, string> = { kick: 'Kick', bass: 'Bass', lead: 'Lead', chords: 'Chords', hats: 'Hats', clap: 'Clap', fx: 'FX', vocal: 'Vocals' };
+// Sampler settings of the app (SAMPLER_PRESET in src/audio/synth.ts); the app fills the rest from its defaults.
+export const SAMPLER_SETTINGS = { wave: 'sample', cutoff: 16000, resonance: 0.7, attack: 0.001, decay: 1.5, sustain: 1, release: 0.05, oneShot: true } as const;
+
+export type Clip = { id: string; sampleId: string; notes?: Note[]; start: number; length: number; offset: number };
+export type Track = {
+  id: string; name: string; kind: 'audio' | 'midi'; category: string; color: string; volume: number; muted: boolean; solo: boolean;
+  clips: Clip[]; slots: null[]; role?: Role; synth?: Record<string, unknown>; fx?: { pan?: number };
+};
+export type Project = { id: string; name: string; bpm: number; key: string; scale?: string; genre?: string; sceneCount: number; tracks: Track[]; loop: { enabled: boolean; start: number; end: number }; markers?: { id: string; bar: number; name: string }[]; updatedAt: number };
+
+export const SCENE_COUNT = 8;
+export function uuid(): string {
+  return (globalThis as { crypto?: { randomUUID?: () => string } }).crypto?.randomUUID?.() ?? 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => Math.floor(Math.random() * 16).toString(16));
+}
+
+export type TrackIn = { name?: unknown; role?: unknown; sound?: unknown; pattern?: unknown; notes?: unknown; bars?: unknown; volume?: unknown; pan?: unknown };
+
+/** Whole project from the tool's parameters. Returns every problem found, and what was substituted. */
+export function buildProject(a: { title?: unknown; genre?: unknown; bpm?: unknown; key?: unknown; bars?: unknown; tracks?: unknown }, newId: () => string = uuid, now = Date.now()): { project?: Project; errors: string[]; substitutions: SoundPick[]; summary?: unknown[] } {
+  const errors: string[] = [];
+  const title = typeof a.title === 'string' ? a.title.trim() : '';
+  if (!title || title.length > 80) errors.push('title must be 1 to 80 characters.');
+  const bpm = a.bpm === undefined ? 155 : a.bpm;
+  if (typeof bpm !== 'number' || !Number.isInteger(bpm) || bpm < 40 || bpm > 250) errors.push('bpm must be a whole number from 40 to 250.');
+  const key = a.key === undefined ? 'E minor' : normKey(a.key);
+  if (!key) errors.push('key must look like "F minor", "Fm" or "C major".');
+  const barsAll = a.bars === undefined ? 8 : a.bars;
+  if (typeof barsAll !== 'number' || !Number.isInteger(barsAll) || barsAll < 1 || barsAll > MAX_BARS) errors.push(`bars must be a whole number 1-${MAX_BARS}.`);
+  if (!Array.isArray(a.tracks) || !a.tracks.length) errors.push('tracks must be a list with at least one track.');
+  else if (a.tracks.length > 16) errors.push('At most 16 tracks.');
+  if (errors.length) return { errors, substitutions: [] };
+
+  const substitutions: SoundPick[] = [];
+  const tracks: Track[] = [];
+  const summary: unknown[] = [];
+  (a.tracks as TrackIn[]).forEach((t, i) => {
+    const at = `tracks[${i}]`;
+    if (!t || typeof t !== 'object') return void errors.push(`${at}: must be an object.`);
+    const role = ROLES.find((r) => r === t.role);
+    if (!role) return void errors.push(`${at}: role must be one of ${ROLES.join(', ')}.`);
+    const bars = t.bars === undefined ? (barsAll as number) : t.bars;
+    if (typeof bars !== 'number' || !Number.isInteger(bars) || bars < 1 || bars > MAX_BARS) return void errors.push(`${at}: bars must be a whole number 1-${MAX_BARS}.`);
+    const volume = t.volume === undefined ? 0.8 : t.volume;
+    if (typeof volume !== 'number' || volume < 0 || volume > 1.5) errors.push(`${at}: volume must be 0..1.5 (1 = 0 dB).`);
+    if (t.pan !== undefined && (typeof t.pan !== 'number' || t.pan < -1 || t.pan > 1)) errors.push(`${at}: pan must be -1 (left) .. 1 (right).`);
+    const name = typeof t.name === 'string' && t.name.trim() ? t.name.trim().slice(0, 40) : ROLE_LABEL[role];
+
+    let notes: Note[] = [];
+    if (t.pattern !== undefined && t.notes !== undefined) return void errors.push(`${at}: give pattern or notes, not both.`);
+    if (t.pattern !== undefined) {
+      const p = parseSteps(t.pattern);
+      if (typeof p === 'string') return void errors.push(`${at}: ${p}`);
+      notes = patternNotes(p.steps, p.length, bars);
+    } else if (t.notes !== undefined) {
+      const c = convertNotes(t.notes, bars);
+      c.errors.forEach((e) => errors.push(`${at}.${e}`));
+      notes = c.notes;
+    }
+    // Drums and fx always get a sound; bass / lead / chords with notes use the built-in synth unless a sound was asked for.
+    const melodic = role === 'bass' || role === 'lead' || role === 'chords';
+    const wantsSound = t.sound !== undefined || !melodic || notes.length === 0;
+    const sound = role === 'vocal' ? null : wantsSound ? pickSound(role, t.sound, key) : null;
+    if (sound?.substituted) substitutions.push({ ...sound, reason: `${name}: ${sound.reason}` });
+    if (role === 'vocal' && (t.pattern !== undefined || t.notes !== undefined)) return void errors.push(`${at}: a vocal track is an audio track and takes no notes or pattern.`);
+    if (errors.length) return;
+
+    const cat = CATEGORY[role];
+    const midi = role !== 'vocal';
+    const track: Track = {
+      id: newId(), name, kind: midi ? 'midi' : 'audio', category: cat, color: COLORS[cat], volume: volume as number, muted: false, solo: false,
+      clips: [], slots: Array.from({ length: SCENE_COUNT }, () => null), role,
+    };
+    if (sound) track.synth = { ...SAMPLER_SETTINGS, sampleId: sound.id };
+    if (typeof t.pan === 'number' && t.pan !== 0) track.fx = { pan: t.pan };
+    if (midi && notes.length) track.clips.push({ id: newId(), sampleId: '', start: 0, length: bars, offset: 0, notes });
+    tracks.push(track);
+    summary.push({ track: name, role, kind: track.kind, sound: sound ? sound.name : midi && !sound ? 'built-in synth' : null, ...(notes.length ? noteSummary(notes, bars) : { note_count: 0 }) });
+  });
+  if (errors.length) return { errors, substitutions: [] };
+  const project: Project = {
+    id: newId(), name: title, bpm: bpm as number, key: key!, genre: typeof a.genre === 'string' ? a.genre.slice(0, 40) : undefined, sceneCount: SCENE_COUNT,
+    tracks, loop: { enabled: true, start: 0, end: Math.min(8, barsAll as number) }, updatedAt: now,
+  };
+  return { project, errors, substitutions, summary };
+}
+
+// ------------------------------------------------------------------ reading
+
+/** Compact, reasoning-friendly view of a project (no audio, no automation curves). */
+export function summarizeProject(p: Project, row?: { created_at?: string; updated_at?: string }) {
+  return {
+    id: p.id,
+    name: p.name,
+    bpm: p.bpm,
+    key: p.key,
+    ...(p.scale ? { scale: p.scale } : {}),
+    ...(p.genre ? { genre: p.genre } : {}),
+    created_at: row?.created_at,
+    updated_at: row?.updated_at,
+    track_count: p.tracks.length,
+    tracks: p.tracks.map((t) => {
+      const midiClips = t.clips.filter((c) => c.notes);
+      const all = midiClips.flatMap((c) => c.notes!);
+      return {
+        id: t.id,
+        name: t.name,
+        role: t.role ?? null,
+        kind: t.kind,
+        volume: t.volume,
+        pan: t.fx?.pan ?? 0,
+        muted: t.muted,
+        instrument: t.synth ? (t.synth.wave === 'sample' ? `sampler: ${String(t.synth.sampleId ?? '')}` : String(t.synth.wave)) : t.kind === 'midi' ? 'built-in synth' : null,
+        clips: t.clips.map((c) => ({ id: c.id, start_bar: c.start + 1, bars: c.length, ...(c.notes ? { notes: c.notes.length } : { sample: c.sampleId }) })),
+        notes: all.length ? noteSummary(all, Math.max(...midiClips.map((c) => c.start + c.length))) : undefined,
+        pattern: t.role && ['kick', 'hats', 'clap', 'fx'].includes(t.role) && midiClips[0]?.notes ? stepString(midiClips[0].notes, midiClips[0].length) : undefined,
+      };
+    }),
+    arrangement: { bars: Math.max(0, ...p.tracks.flatMap((t) => t.clips.map((c) => c.start + c.length))), sections: (p.markers ?? []).map((m) => ({ bar: m.bar + 1, name: m.name })) },
+  };
+}
+
+/** The first bar of a drum clip as "x---x---" (accents X). */
+export function stepString(notes: Note[], clipBars: number): string {
+  const steps = Array.from({ length: STEPS_PER_BAR * Math.min(clipBars, 1) }, () => '-');
+  for (const n of notes) {
+    const s = Math.round(n.start * STEPS_PER_BAR);
+    if (s >= 0 && s < steps.length) steps[s] = n.velocity >= 0.95 ? 'X' : 'x';
+  }
+  return steps.join('');
+}

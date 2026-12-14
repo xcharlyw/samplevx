@@ -27,12 +27,15 @@ anon or service key and not a SoulVX token.
 
 | Tool | Kind | What |
 | --- | --- | --- |
-| `samplevx_list_projects` | read | project **drafts** made through this connector |
-| `samplevx_get_project` | read | one draft by id |
+| `samplevx_list_projects` | read | project drafts: name, BPM, key, genre, track count, created/updated |
+| `samplevx_get_project` | read | one project in detail: tracks (id, role, instrument/sample, volume, pan, clips, note range, drum step pattern), arrangement bars + sections |
 | `samplevx_list_packs` | read | published packs (title, artist, genre, BPM, key); no price, buy or unlock state |
 | `samplevx_community_profile` | read | own handle, display name, genre, bio |
 | `samplevx_create_project` | write | a draft (name + BPM); **writes only with `confirm: true`**, same name twice = no duplicate |
+| `samplevx_build_project` | write | a whole starter project from structured parameters (issue #197, below); **`confirm: true`**, same title only replaced with `replace: true` + confirm |
+| `samplevx_write_midi` | write | notes into a MIDI track (bassline / lead / chords), `append` or `replace` (replace needs `confirm: true`) |
 
+Tool counts: read tools 4 (`list_projects`, `get_project`, `list_packs`, `community_profile`), write tools 3 (`create_project`, `build_project`, `write_midi`).
 Not possible with current data, said openly: the app's real projects live in the user's Google Drive (and on the device), not in the database. Reading
 them would need Google tokens, which this connector must not use. So "projects" here are drafts only; the app does not show them yet.
 No delete, payment, ElevenLabs or Gemini tools.
@@ -48,6 +51,59 @@ by `user_id` = `SAMPLEVX_MCP_USER_ID` (packs: `status = published`). RLS does no
 - **Grok**: grok.com/connectors → Custom (or Grok Bot → Connect apps) → Remote HTTPS, same URL and header.
 - **Meta / Muse**: ask Mate; the token is entered through the secure entry, never in chat.
 - **ChatGPT**: cannot send a typed key; needs OAuth (phase 2).
+
+## Make music: build a project, write MIDI (issue #197)
+
+Needs `supabase/mcp.sql` run again (or `supabase/migrations/20261214120000_mcp_project_data.sql`): adds `data jsonb` and `updated_at` to `mcp_project_drafts`.
+
+**Where the data lives**: the app's real projects are in Google Drive and this connector must not touch Google. So the tools keep a project in the draft row as JSON in the
+**app's own `Project` shape** (`src/types.ts`: tracks, MIDI clips, notes in bars, `synth` sampler settings; `src/lib/mcpShape.test.ts` checks it against `createProject` / `createTrack` /
+`SAMPLER_PRESET`). The Edge Function cannot import app code, so the pure logic is `supabase/functions/_shared/music.ts` (no imports). **The app does not show these projects yet**
+(there is no import from drafts into the app); that is the next step. Everything else works through Claude.
+
+- **Per user**: every query filters `user_id` = the token's `sub` (service role inside, so only that code protects the data). No Google tool, scope or token.
+- **Scopes**: `build_project` and `write_midi` are hidden from `tools/list` without `samplevx:write`; a call answers HTTP 403 `insufficient_scope`. Read tools need only `samplevx:read`.
+- **Confirm gates**: `build_project` without `confirm: true` writes nothing and answers the plan to show the user; an existing title is never touched without `replace: true` **and** `confirm`.
+  `write_midi` `append` writes at once (it only adds), `replace` needs `confirm: true`. Both write tools are marked `destructiveHint: true` because they can overwrite.
+  A write is refused when the project changed since it was read (`updated_at` guard).
+- **Notes**: `pitch` = MIDI number 0-127 or a name (`F1`, `A#2`, `Bb1`; **C3 = 60**, like Ableton and the app). Give `start_beat` or `start_step` and `length_beats` or `length_steps` (4 beats = 1 bar, 4 steps = 1 beat),
+  `velocity` 0..1 (or 1..127). Starts are counted from the clip start. Checked: pitch range, start >= 0, the note ends inside the clip, length >= a 64th, no two notes of the same pitch overlapping (also against
+  notes already in the clip on append); different pitches may overlap (chords). Max 2000 notes per call, clips up to 64 bars. All problems are listed together and nothing is written.
+  The answer: note count, pitch range (names + numbers), bars, whether it is polyphonic.
+- **Tracks**: a role (`kick`, `bass`, `lead`, `chords`, `hats`, `clap`, `fx`, `vocal`) makes a MIDI track (vocal = empty audio track). A role finds its track in `write_midi` when exactly one track has it, else use `track_id`.
+  Drum roles take `pattern`: 16 steps per bar as a string (`x` hit, `X` accent, `-` rest; 32 steps = 2-bar pattern, repeated over the clip) or a list of step numbers. Tracks take `volume` (0..1.5) and `pan` (-1..1).
+- **Sounds**: the 25 Starter-Kit sounds (`public/starter/manifest.json`, ids `starter:<file>`) play on a sampler. `sound` may be the name ("Kick 01 Hard") or the id. Not found = the closest Starter sound
+  (matching words, else the role's default, bass/synth in the project key first) and the substitution is listed in the result. `bass` / `lead` / `chords` with notes and no `sound` use the app's built-in synth. The Library (user samples) is **not** searched:
+  it lives in the user's Drive. The Starter sounds are still placeholders (`docs/STARTER-KIT.md`).
+
+### Example prompts for Claude
+
+Hard techno 155 BPM starter:
+
+> Build me a hard techno starter in SampleVX: "Hard Techno 155", 155 BPM, F minor, 8 bars. Kick on every beat (Kick 01 Hard), offbeat open hat (Hat 03 Open), clap on 2 and 4,
+> a rolling 16th bass on F1 with accents, and an empty vocal track. Show me the plan first, then create it when I say yes.
+
+Claude calls `samplevx_build_project` (first without `confirm`, then with it). The kick pattern is `"x---x---x---x---"`, the open hat `"--x---x---x---x-"`, the clap `"----x-------x---"`;
+the bass is `notes` of `F1` at every `start_step` 0..15, `length_steps: 1`, `velocity` 1 on the beat steps.
+
+Melodic lead over a hard kick:
+
+> Open my project "Hard Techno 155" (list projects, then get it). Write a melodic lead on the lead track in F minor: a 4-bar phrase, 8th notes, around C4 to G4, ending on F4. Use append.
+> Then add chords on the same track: F minor, Db major, Ab major, Eb major, one chord per bar, as 3-note chords.
+
+Claude calls `samplevx_get_project` for the ids, then `samplevx_write_midi` with `role: "lead"` (or the `track_id`), `notes` like `{ "pitch": "C4", "start_beat": 0, "length_beats": 0.5, "velocity": 0.9 }`.
+For chords three notes share the same `start_beat`. A second phrase over the first needs `mode: "replace"` and your yes (`confirm: true`).
+
+Change something:
+
+> Replace the lead with a simpler two-note riff.
+
+Claude asks (the tool answers with the question), you agree, it calls `samplevx_write_midi` with `mode: "replace"`, `confirm: true`.
+
+### Not tested live
+
+Only tested with mocks (jest fake database, `tests/mcpMusic.test.ts`): never run against the real Supabase, never deployed, never called from Claude / ChatGPT. The SQL columns are untried on the real database.
+Not done: the app importing these projects, deleting a project through MCP, reading projects from Drive, library (non-Starter) sounds, audio. The Starter-Kit sounds are placeholders; nothing was heard.
 
 ## Google
 
