@@ -1,5 +1,5 @@
 import { handle, TOOLS, type McpEnv } from '../supabase/functions/mcp/handler';
-import { buildProject, convertNotes, normKey, parseSteps, patternNotes, pickSound, pitchName, pitchOf, STARTER } from '../supabase/functions/_shared/music';
+import { buildProject, lyricStats, releaseCheck, validateLyrics, MAX_LYRIC_CHARS, MAX_LYRIC_LINE, convertNotes, normKey, parseSteps, patternNotes, pickSound, pitchName, pitchOf, STARTER } from '../supabase/functions/_shared/music';
 import { oauthConfig, signAccessToken } from '../supabase/functions/_shared/oauth';
 
 const USER = '11111111-1111-4111-8111-111111111111';
@@ -306,14 +306,14 @@ describe('scope gating', () => {
   const OAUTH = oauthConfig((n) => ({ MCP_OAUTH_SECRET: 'x'.repeat(40) })[n as 'MCP_OAUTH_SECRET'])!;
   const oenv: McpEnv = { supabaseUrl: 'https://sb.example', serviceKey: 'k', oauth: OAUTH };
   const bearer = async (scope: string[]) => `Bearer ${await signAccessToken(OAUTH, { sub: USER, scope, clientId: 'c', grantId: '44444444-4444-4444-8444-444444444444' }, Math.floor(Date.now() / 1000))}`;
-  const WRITE_TOOLS = ['samplevx_create_project', 'samplevx_build_project', 'samplevx_write_midi'];
+  const WRITE_TOOLS = ['samplevx_create_project', 'samplevx_build_project', 'samplevx_write_midi', 'samplevx_set_lyrics'];
 
   it('hides write tools and answers 403 insufficient_scope without samplevx:write', async () => {
     const db = fakeDb();
     const auth = await bearer(['samplevx:read']);
     const list = (await (await handle(rpc('tools/list', undefined, auth), oenv, db.f)).json()).result.tools.map((t: { name: string }) => t.name);
     for (const w of WRITE_TOOLS) expect(list).not.toContain(w);
-    for (const r of ['samplevx_list_projects', 'samplevx_get_project']) expect(list).toContain(r);
+    for (const r of ['samplevx_list_projects', 'samplevx_get_project', 'samplevx_release_check']) expect(list).toContain(r);
     for (const w of WRITE_TOOLS) {
       const res = await handle(rpc('tools/call', { name: w, arguments: { confirm: true } }, auth), oenv, db.f);
       expect(res.status).toBe(403);
@@ -334,6 +334,141 @@ describe('scope gating', () => {
 
   it('marks overwriting tools as destructive and every write tool as not read-only', () => {
     for (const n of WRITE_TOOLS) expect((TOOLS.find((t) => t.name === n)!.annotations as { readOnlyHint: boolean }).readOnlyHint).toBe(false);
-    for (const n of ['samplevx_build_project', 'samplevx_write_midi']) expect((TOOLS.find((t) => t.name === n)!.annotations as { destructiveHint: boolean }).destructiveHint).toBe(true);
+    for (const n of ['samplevx_build_project', 'samplevx_write_midi', 'samplevx_set_lyrics']) expect((TOOLS.find((t) => t.name === n)!.annotations as { destructiveHint: boolean }).destructiveHint).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------- lyrics + release check (issue #198)
+
+const LYR = [{ type: 'verse', text: 'Dunkle Halle, Bass im Bauch\nLicht geht aus' }, { type: 'drop', text: 'HARD TECHNO' }];
+
+describe('validateLyrics', () => {
+  it('accepts sections and keeps the text line by line', () => {
+    const r = validateLyrics({ title: ' Nacht ', sections: [{ type: 'verse', text: ' a \r\n\n b ' }] });
+    expect(r.errors).toEqual([]);
+    expect(r.lyrics).toMatchObject({ title: 'Nacht', sections: [{ type: 'verse', text: 'a\nb' }] });
+    expect(lyricStats(r.lyrics!.sections)).toEqual({ sections: 1, lines: 2, chars: 3 });
+  });
+  it('checks types, empty text, line and total limits', () => {
+    expect(validateLyrics({ sections: [] }).errors[0]).toMatch(/at least one/);
+    expect(validateLyrics({ sections: [{ type: 'hook', text: 'x' }] }).errors[0]).toMatch(/type must be/);
+    expect(validateLyrics({ sections: [{ type: 'verse', text: '  \n ' }] }).errors[0]).toMatch(/empty/);
+    expect(validateLyrics({ sections: [{ type: 'verse', text: 'x'.repeat(MAX_LYRIC_LINE + 1) }] }).errors[0]).toMatch(/line 1/);
+    const long = Array.from({ length: 16 }, () => ({ type: 'verse', text: Array.from({ length: 4 }, () => 'y'.repeat(60)).join('\n') }));
+    expect(validateLyrics({ sections: long }).errors[0]).toContain(String(MAX_LYRIC_CHARS));
+    expect(validateLyrics({ sections: Array.from({ length: 17 }, () => ({ type: 'verse', text: 'a' })) }).errors[0]).toMatch(/At most 16/);
+  });
+  it('mirrors the app\'s vocal limits', () => {
+    const src = require('fs').readFileSync(require('path').join(__dirname, '../api/vocals.ts'), 'utf8');
+    expect(src).toContain(`MAX_SPEAK_CHARS = ${MAX_LYRIC_CHARS}`);
+    expect(src).toContain(`MAX_LINE_CHARS = ${MAX_LYRIC_LINE}`);
+  });
+});
+
+describe('samplevx_set_lyrics', () => {
+  const setup = async () => {
+    const db = fakeDb();
+    await call(db, 'samplevx_build_project', STARTER_ARGS);
+    return { db, project_id: db.drafts[0].id as string };
+  };
+  it('saves new lyrics without confirm and does not queue a vocal', async () => {
+    const { db, project_id } = await setup();
+    const r = await call(db, 'samplevx_set_lyrics', { project_id, title: 'Nacht', sections: LYR });
+    expect(r.json().saved).toMatchObject({ title: 'Nacht', lines: 3, sections: 2, replaced: false });
+    expect(r.json().saved.text).toBe('Dunkle Halle, Bass im Bauch\nLicht geht aus\n\nHARD TECHNO');
+    expect(r.json().vocal.status).toBe('none');
+    expect((db.drafts[0].data as any).vocalRequest).toBeUndefined();
+  });
+  it('replacing lyrics needs confirm', async () => {
+    const { db, project_id } = await setup();
+    await call(db, 'samplevx_set_lyrics', { project_id, sections: LYR });
+    const ask = await call(db, 'samplevx_set_lyrics', { project_id, sections: [{ type: 'chorus', text: 'neu' }] });
+    expect(ask.text).toContain('REPLACE');
+    expect((db.drafts[0].data as any).lyrics.sections).toHaveLength(2);
+    const ok = await call(db, 'samplevx_set_lyrics', { project_id, sections: [{ type: 'chorus', text: 'neu' }], confirm: true });
+    expect(ok.json().saved.replaced).toBe(true);
+  });
+  it('queues the vocal only with generate + confirm, says it is speech and spends nothing', async () => {
+    const { db, project_id } = await setup();
+    const ask = await call(db, 'samplevx_set_lyrics', { project_id, sections: LYR, generate: true });
+    expect(ask.text).toContain('Not queued yet');
+    expect(ask.text).toMatch(/not singing/);
+    expect((db.drafts[0].data as any).lyrics).toBeUndefined();
+    const ok = await call(db, 'samplevx_set_lyrics', { project_id, sections: LYR, generate: true, confirm: true });
+    expect(ok.json().vocal).toMatchObject({ status: 'queued', mode: 'speech' });
+    expect(ok.json().vocal.note).toMatch(/does not sing/);
+    expect((db.drafts[0].data as any).vocalRequest).toMatchObject({ status: 'queued', lines: 3, mode: 'speech' });
+    expect(db.calls.every((c) => c.url.startsWith('https://sb.example'))).toBe(true); // no ElevenLabs call
+  });
+  it('refuses bad input without touching the database; reports a stale write', async () => {
+    const { db, project_id } = await setup();
+    const before = db.calls.length;
+    expect((await call(db, 'samplevx_set_lyrics', { project_id, sections: [{ type: 'verse', text: '' }] })).isError).toBe(true);
+    expect((await call(db, 'samplevx_set_lyrics', { project_id: 'x', sections: LYR })).isError).toBe(true);
+    expect((await call(db, 'samplevx_set_lyrics', { project_id, sections: LYR, generate: 'yes' })).isError).toBe(true);
+    expect(db.calls.length).toBe(before);
+    expect((await call(db, 'samplevx_set_lyrics', { project_id: '99999999-9999-4999-8999-999999999999', sections: LYR })).text).toMatch(/No project/);
+  });
+  it('only touches the caller\'s rows', async () => {
+    const { db, project_id } = await setup();
+    await call(db, 'samplevx_set_lyrics', { project_id, sections: LYR });
+    for (const c of db.calls.filter((x) => x.url.includes('mcp_project_drafts') && x.method !== 'POST')) expect(c.url).toContain(`user_id=eq.${USER}`);
+  });
+});
+
+describe('release check', () => {
+  const built = (a: object = {}) => buildProject({ ...STARTER_ARGS, ...a }).project!;
+  const status = (r: ReturnType<typeof releaseCheck>, id: string) => r.checklist.find((c) => c.id === id)!.status;
+  it('flags a short starter and names next steps with tools', () => {
+    const r = releaseCheck(built());
+    expect(status(r, 'duration')).toBe('warn');
+    expect(status(r, 'bpm')).toBe('pass');
+    expect(status(r, 'role_kick')).toBe('pass');
+    expect(status(r, 'role_bass')).toBe('pass');
+    expect(status(r, 'empty')).toBe('warn'); // the lead is empty
+    expect(status(r, 'cover')).toBe('missing');
+    expect(status(r, 'lyrics')).toBe('warn');
+    expect(r.ready).toBe(false);
+    expect(r.next_steps.join('\n')).toMatch(/samplevx_write_midi/);
+    expect(r.note).toMatch(/No audio was analysed/);
+  });
+  it('finds missing roles and notes', () => {
+    const r = releaseCheck(built({ tracks: [{ role: 'hats', pattern: 'x-x-x-x-x-x-x-x-' }] }));
+    expect(status(r, 'role_kick')).toBe('missing');
+    expect(status(r, 'role_bass')).toBe('missing');
+    expect(status(r, 'role_lead')).toBe('missing');
+    expect(status(r, 'tracks')).toBe('warn');
+    expect(r.counts.missing).toBeGreaterThanOrEqual(4);
+  });
+  it('treats an empty vocal track as fine and a long project as passing', () => {
+    const p = built({ bars: 64, tracks: [{ role: 'kick', pattern: 'x---x---x---x---' }, { role: 'bass', notes: [{ pitch: 'F1', start_step: 0, length_steps: 2 }] }, { role: 'lead', notes: [{ pitch: 'C4', start_beat: 0, length_beats: 1 }] }, { role: 'vocal' }] });
+    const r = releaseCheck(p);
+    expect(status(r, 'duration')).toBe('pass');
+    expect(status(r, 'empty')).toBe('pass');
+    expect(status(r, 'notes')).toBe('pass');
+  });
+  it('knows lyrics and a queued vocal', () => {
+    const lyr = validateLyrics({ sections: LYR }).lyrics!;
+    expect(status(releaseCheck(built(), lyr), 'lyrics')).toBe('pass');
+    expect(status(releaseCheck(built(), lyr), 'vocal')).toBe('missing');
+    const q = releaseCheck(built(), lyr, { status: 'queued', queuedAt: 1, chars: 5, lines: 1, mode: 'speech' });
+    expect(status(q, 'vocal')).toBe('warn');
+  });
+  it('flags a default title and an empty project', () => {
+    expect(status(releaseCheck({ ...built(), name: 'Neues Projekt' }), 'title')).toBe('warn');
+    const empty = releaseCheck({ ...built(), tracks: [] });
+    expect(status(empty, 'duration')).toBe('missing');
+    expect(status(empty, 'tracks')).toBe('missing');
+  });
+  it('is read-only and works with the read scope', async () => {
+    const db = fakeDb();
+    await call(db, 'samplevx_build_project', STARTER_ARGS);
+    const writes = () => db.calls.filter((c) => c.method !== 'GET').length;
+    const w0 = writes();
+    const r = await call(db, 'samplevx_release_check', { project_id: db.drafts[0].id });
+    expect(r.json().checklist.length).toBeGreaterThan(10);
+    expect(writes()).toBe(w0);
+    expect((TOOLS.find((t) => t.name === 'samplevx_release_check')!.annotations as { readOnlyHint: boolean }).readOnlyHint).toBe(true);
+    expect((await call(db, 'samplevx_release_check', { project_id: 'x' })).isError).toBe(true);
   });
 });

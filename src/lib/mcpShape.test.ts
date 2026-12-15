@@ -50,6 +50,14 @@ describe('MCP draft import (app side)', () => {
     expect(starterIdsOf(p)).toEqual(['starter:Kick_01_Hard']);
   });
 
+  it('does not copy the connector\'s lyrics / vocal request into the app project', () => {
+    const withLyrics = { ...built, lyrics: { title: 't', sections: [], updatedAt: 1 }, vocalRequest: { status: 'queued' } };
+    const p = projectFromDraft({ ...draft, data: withLyrics })! as unknown as Record<string, unknown>;
+    expect('lyrics' in p).toBe(false);
+    expect('vocalRequest' in p).toBe(false);
+    expect(p.name).toBe(built.name);
+  });
+
   it('refuses data that is not a project', () => {
     expect(projectFromDraft({ ...draft, data: null })).toBeNull();
     expect(projectFromDraft({ ...draft, data: { tracks: [] } })).toBeNull();

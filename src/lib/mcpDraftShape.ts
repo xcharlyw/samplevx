@@ -18,7 +18,9 @@ export function projectFromDraft(d: Pick<McpDraft, 'id' | 'name' | 'bpm' | 'upda
   if (!raw || typeof raw !== 'object' || !Array.isArray(raw.tracks) || raw.tracks.length === 0) return null;
   const base = createProject(d.name, d.bpm);
   const updated = Date.parse(d.updated_at);
-  return { ...base, ...raw, id: typeof raw.id === 'string' && raw.id ? raw.id : d.id, name: raw.name || d.name, bpm: raw.bpm || d.bpm, updatedAt: Number.isFinite(updated) ? updated : Date.now(), tracks: raw.tracks } as Project;
+  // `lyrics` / `vocalRequest` are the connector's own notes (issue #198); the app's Project has no such fields, so they are not copied.
+  const { lyrics: _l, vocalRequest: _v, ...clean } = raw as Partial<Project> & { lyrics?: unknown; vocalRequest?: unknown };
+  return { ...base, ...clean, id: typeof clean.id === 'string' && clean.id ? clean.id : d.id, name: clean.name || d.name, bpm: clean.bpm || d.bpm, updatedAt: Number.isFinite(updated) ? updated : Date.now(), tracks: clean.tracks } as Project;
 }
 
 /** Sample ids of the Starter-Kit the project plays (instrument or clip). */

@@ -219,7 +219,7 @@ export type Track = {
   id: string; name: string; kind: 'audio' | 'midi'; category: string; color: string; volume: number; muted: boolean; solo: boolean;
   clips: Clip[]; slots: null[]; role?: Role; synth?: Record<string, unknown>; fx?: { pan?: number };
 };
-export type Project = { id: string; name: string; bpm: number; key: string; scale?: string; genre?: string; sceneCount: number; tracks: Track[]; loop: { enabled: boolean; start: number; end: number }; markers?: { id: string; bar: number; name: string }[]; updatedAt: number };
+export type Project = { id: string; name: string; bpm: number; key: string; scale?: string; genre?: string; sceneCount: number; tracks: Track[]; loop: { enabled: boolean; start: number; end: number }; markers?: { id: string; bar: number; name: string }[]; lyrics?: Lyrics; vocalRequest?: VocalRequest; updatedAt: number };
 
 export const SCENE_COUNT = 8;
 export function uuid(): string {
@@ -482,4 +482,116 @@ export function stepString(notes: Note[], clipBars: number): string {
     if (s >= 0 && s < steps.length) steps[s] = n.velocity >= 0.95 ? 'X' : 'x';
   }
   return steps.join('');
+}
+
+// ------------------------------------------------------------------ lyrics + AI vocal request (issue #198)
+
+export const LYRIC_TYPES = ['intro', 'verse', 'chorus', 'drop', 'bridge', 'outro'] as const;
+export type LyricType = (typeof LYRIC_TYPES)[number];
+export type LyricSection = { type: LyricType; text: string };
+export type Lyrics = { title: string; sections: LyricSection[]; updatedAt: number };
+export type VocalRequest = { status: 'queued'; queuedAt: number; chars: number; lines: number; mode: 'speech' };
+
+// Mirrors api/vocals.ts (MAX_SPEAK_CHARS, MAX_LINE_CHARS); tests/mcpMusic.test.ts compares them.
+export const MAX_LYRIC_CHARS = 2500;
+export const MAX_LYRIC_LINE = 200;
+export const MAX_LYRIC_SECTIONS = 16;
+
+/** The lyrics as the app's vocal request takes them: sections as blocks, a blank line between, lines verbatim. */
+export function lyricsText(sections: LyricSection[]): string {
+  return sections.map((s) => s.text).join('\n\n');
+}
+
+export function lyricStats(sections: LyricSection[]) {
+  const lines = sections.reduce((n, s) => n + s.text.split('\n').filter((l) => l.trim()).length, 0);
+  return { sections: sections.length, lines, chars: lyricsText(sections).length };
+}
+
+/** Checks the tool's lyrics: title, section types, per-line and total limits. Text is kept verbatim (only line ends and edges are tidied). */
+export function validateLyrics(a: { title?: unknown; sections?: unknown }): { lyrics?: Lyrics; errors: string[] } {
+  const errors: string[] = [];
+  const title = typeof a.title === 'string' ? a.title.trim() : '';
+  if (a.title !== undefined && (typeof a.title !== 'string' || title.length > 80)) errors.push('title must be at most 80 characters.');
+  if (!Array.isArray(a.sections) || !a.sections.length) return { errors: [...errors, 'sections must be a list with at least one section.'] };
+  if (a.sections.length > MAX_LYRIC_SECTIONS) return { errors: [...errors, `At most ${MAX_LYRIC_SECTIONS} sections.`] };
+  const sections: LyricSection[] = [];
+  a.sections.forEach((raw, i) => {
+    const at = `sections[${i}]`;
+    if (!raw || typeof raw !== 'object') return void errors.push(`${at}: must be an object.`);
+    const r = raw as { type?: unknown; text?: unknown };
+    const type = LYRIC_TYPES.find((t) => t === r.type);
+    if (!type) return void errors.push(`${at}: type must be one of ${LYRIC_TYPES.join(', ')}.`);
+    if (typeof r.text !== 'string') return void errors.push(`${at}: text must be a string.`);
+    const lines = r.text.replace(/\r\n?/g, '\n').split('\n').map((l) => l.trim()).filter(Boolean);
+    if (!lines.length) return void errors.push(`${at}: text is empty.`);
+    lines.forEach((l, j) => l.length > MAX_LYRIC_LINE && errors.push(`${at}: line ${j + 1} has ${l.length} characters (at most ${MAX_LYRIC_LINE}).`));
+    sections.push({ type, text: lines.join('\n') });
+  });
+  if (errors.length) return { errors };
+  const stats = lyricStats(sections);
+  if (stats.chars > MAX_LYRIC_CHARS) return { errors: [`The lyrics have ${stats.chars} characters, the limit is ${MAX_LYRIC_CHARS}. Shorten them or split them into two parts.`] };
+  return { lyrics: { title, sections, updatedAt: Date.now() }, errors };
+}
+
+// ------------------------------------------------------------------ release check (issue #198)
+
+export type CheckStatus = 'pass' | 'warn' | 'missing';
+export type CheckItem = { id: string; label: string; status: CheckStatus; detail: string; next?: string };
+
+const DEFAULT_NAME = /^(neues projekt|new project|untitled|unbenannt)/i;
+
+/**
+ * Release readiness from stored metadata only: no audio is analysed, nothing is heard. `next` names the tool that can fix an item,
+ * or says that it has to be done in the app.
+ */
+export function releaseCheck(p: Project, lyrics?: Lyrics | null, vocal?: VocalRequest | null) {
+  const items: CheckItem[] = [];
+  const add = (id: string, label: string, status: CheckStatus, detail: string, next?: string) => items.push({ id, label, status, detail, ...(next ? { next } : {}) });
+
+  const bars = Math.max(0, ...p.tracks.flatMap((t) => t.clips.map((c) => c.start + c.length)));
+  const seconds = p.bpm > 0 ? Math.round((bars * 4 * 60) / p.bpm) : 0;
+  const mmss = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+  if (bars === 0) add('duration', 'Length', 'missing', 'No clips: the arrangement is empty.', 'samplevx_build_project / samplevx_write_midi: add clips.');
+  else if (bars < 64) add('duration', 'Length', 'warn', `${bars} bars = ${mmss} at ${p.bpm} BPM. A club track is usually 3-6 minutes (about 96-224 bars at 150 BPM).`, 'Extend the clips (samplevx_write_midi with more bars) or arrange sections in the app.');
+  else add('duration', 'Length', 'pass', `${bars} bars = ${mmss} at ${p.bpm} BPM.`);
+
+  add('bpm', 'BPM', Number.isFinite(p.bpm) && p.bpm >= 40 && p.bpm <= 250 ? 'pass' : 'missing', `${p.bpm}`, 'Set bpm with samplevx_build_project (replace + confirm).');
+  add('key', 'Key', p.key ? 'pass' : 'missing', p.key || 'no key stored', 'Set key with samplevx_build_project (replace + confirm).');
+
+  add('tracks', 'Tracks', p.tracks.length >= 3 ? 'pass' : p.tracks.length ? 'warn' : 'missing', `${p.tracks.length} track(s).`, p.tracks.length >= 3 ? undefined : 'Add tracks with samplevx_build_project.');
+  const hasRole = (r: Role) => p.tracks.some((t) => t.role === r);
+  for (const r of ['kick', 'bass', 'lead'] as Role[]) {
+    add(`role_${r}`, `Role: ${r}`, hasRole(r) ? 'pass' : 'missing', hasRole(r) ? 'present' : `no ${r} track.`, hasRole(r) ? undefined : `Add a ${r} track with samplevx_build_project (replace + confirm) and fill it with samplevx_write_midi.`);
+  }
+
+  const empty = p.tracks.filter((t) => !t.clips.length || (t.kind === 'midi' && t.clips.every((c) => !c.notes?.length)));
+  const emptyNonVocal = empty.filter((t) => t.role !== 'vocal');
+  if (!empty.length) add('empty', 'Empty tracks', 'pass', 'Every track has content.');
+  else add('empty', 'Empty tracks', emptyNonVocal.length ? 'warn' : 'pass', `Empty: ${empty.map((t) => `${t.name} (${t.id})`).join(', ')}${emptyNonVocal.length ? '' : ' (vocal tracks wait for a vocal)'}.`, emptyNonVocal.length ? 'Fill them with samplevx_write_midi or ask the user whether to remove them (in the app).' : undefined);
+
+  const noteCount = p.tracks.flatMap((t) => t.clips).reduce((n, c) => n + (c.notes?.length ?? 0), 0);
+  add('notes', 'MIDI notes', noteCount ? 'pass' : 'missing', `${noteCount} note(s) in total.`, noteCount ? undefined : 'Write notes with samplevx_write_midi.');
+
+  if (lyrics?.sections.length) {
+    const s = lyricStats(lyrics.sections);
+    add('lyrics', 'Lyrics', 'pass', `${s.sections} section(s), ${s.lines} line(s), ${s.chars} characters.`);
+    add('vocal', 'AI vocal', vocal?.status === 'queued' ? 'warn' : 'missing', vocal?.status === 'queued' ? 'A vocal is queued; it is generated in the app, not by this connector. Not generated yet as far as stored data shows.' : 'Lyrics exist, no vocal requested.', vocal ? 'Open the project in the app and generate the vocal there.' : 'samplevx_set_lyrics with generate: true and confirm: true (costs ElevenLabs credits).');
+  } else {
+    add('lyrics', 'Lyrics', 'warn', 'No lyrics stored (fine for an instrumental).', 'samplevx_set_lyrics saves lyrics if the track needs a vocal.');
+  }
+
+  add('title', 'Title', p.name && !DEFAULT_NAME.test(p.name.trim()) ? 'pass' : 'warn', p.name || 'no title', 'Pick a final title (samplevx_build_project with replace + confirm).');
+  // Projects of this connector have no cover image field: say so instead of guessing.
+  add('cover', 'Cover', 'missing', 'No cover image is stored with drafts.', 'Make the cover outside this connector; it cannot be stored here.');
+  add('export', 'Export formats', 'pass', 'In the app: WAV mixdown, stems, Ableton set (ZIP / Drive), .loopvx backup. Not run or checked by this connector.', 'Open the project in the app (Projekte → Aus Claude) and export there.');
+
+  const missing = items.filter((i) => i.status === 'missing').length, warn = items.filter((i) => i.status === 'warn').length;
+  return {
+    project: { id: p.id, name: p.name },
+    ready: missing === 0 && warn === 0,
+    counts: { pass: items.length - missing - warn, warn, missing },
+    checklist: items,
+    next_steps: items.filter((i) => i.status !== 'pass' && i.next).map((i) => `${i.label}: ${i.next}`),
+    note: 'Based on stored project data only. No audio was analysed or heard: loudness, mix balance and sound quality are not judged.',
+  };
 }
