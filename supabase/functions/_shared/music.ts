@@ -226,10 +226,74 @@ export function uuid(): string {
   return (globalThis as { crypto?: { randomUUID?: () => string } }).crypto?.randomUUID?.() ?? 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => Math.floor(Math.random() * 16).toString(16));
 }
 
-export type TrackIn = { name?: unknown; role?: unknown; sound?: unknown; pattern?: unknown; notes?: unknown; bars?: unknown; volume?: unknown; pan?: unknown };
+export type TrackIn = { name?: unknown; role?: unknown; sound?: unknown; pattern?: unknown; notes?: unknown; bars?: unknown; volume?: unknown; pan?: unknown; plays_in?: unknown; variants?: unknown };
+
+// ------------------------------------------------------------------ song arrangement (issue #197, part B)
+export const MAX_SONG_BARS = 256;
+export const MAX_SECTION_BARS = 128;
+export const MAX_SECTIONS = 32;
+export const MAX_PROJECT_NOTES = 20000;
+export type Section = { name: string; bars: number; start: number };
+
+/** The song's sections (intro, build, drop ...) in order, each with its start bar (0-based). */
+export function parseSections(input: unknown): { sections: Section[]; errors: string[] } {
+  const errors: string[] = [];
+  if (!Array.isArray(input) || !input.length) return { sections: [], errors: ['sections must be a list with at least one section.'] };
+  if (input.length > MAX_SECTIONS) return { sections: [], errors: [`At most ${MAX_SECTIONS} sections.`] };
+  const sections: Section[] = [];
+  let start = 0;
+  input.forEach((raw, i) => {
+    const at = `sections[${i}]`;
+    const r = (raw ?? {}) as { name?: unknown; bars?: unknown };
+    const name = typeof r.name === 'string' ? r.name.trim() : '';
+    if (!name || name.length > 40) return void errors.push(`${at}: name must be 1 to 40 characters.`);
+    if (sections.some((x) => x.name.toLowerCase() === name.toLowerCase())) return void errors.push(`${at}: the section name "${name}" is used twice.`);
+    if (typeof r.bars !== 'number' || !Number.isInteger(r.bars) || r.bars < 1 || r.bars > MAX_SECTION_BARS) return void errors.push(`${at}: bars must be a whole number 1-${MAX_SECTION_BARS}.`);
+    sections.push({ name, bars: r.bars, start });
+    start += r.bars;
+  });
+  if (!errors.length && start > MAX_SONG_BARS) errors.push(`The song is ${start} bars long; at most ${MAX_SONG_BARS}.`);
+  return { sections, errors };
+}
+
+/** A block of notes (`block` bars long) repeated until `total` bars are filled; notes starting after the end are dropped, the last one is cut. */
+export function tileNotes(notes: Note[], block: number, total: number): Note[] {
+  const out: Note[] = [];
+  if (!notes.length || block <= 0) return out;
+  for (let off = 0; off < total - 1e-9; off += block) {
+    for (const n of notes) {
+      const st = round(n.start + off);
+      if (st >= total - 1e-9) continue;
+      out.push({ ...n, start: st, length: round(Math.min(n.length, total - st)) });
+    }
+  }
+  return out;
+}
+
+/** Notes from a pattern or a note list (one of them), checked for `len` bars. Problems go to `errors`. */
+function notesOf(s: { pattern?: unknown; notes?: unknown }, len: number, at: string, errors: string[]): Note[] {
+  if (s.pattern !== undefined && s.notes !== undefined) {
+    errors.push(`${at}: give pattern or notes, not both.`);
+    return [];
+  }
+  if (s.pattern !== undefined) {
+    const p = parseSteps(s.pattern);
+    if (typeof p === 'string') {
+      errors.push(`${at}: ${p}`);
+      return [];
+    }
+    return patternNotes(p.steps, p.length, len);
+  }
+  if (s.notes !== undefined) {
+    const c = convertNotes(s.notes, len);
+    c.errors.forEach((e) => errors.push(`${at}.${e}`));
+    return c.notes;
+  }
+  return [];
+}
 
 /** Whole project from the tool's parameters. Returns every problem found, and what was substituted. */
-export function buildProject(a: { title?: unknown; genre?: unknown; bpm?: unknown; key?: unknown; bars?: unknown; tracks?: unknown }, newId: () => string = uuid, now = Date.now()): { project?: Project; errors: string[]; substitutions: SoundPick[]; summary?: unknown[] } {
+export function buildProject(a: { title?: unknown; genre?: unknown; bpm?: unknown; key?: unknown; bars?: unknown; tracks?: unknown; sections?: unknown }, newId: () => string = uuid, now = Date.now()): { project?: Project; errors: string[]; substitutions: SoundPick[]; summary?: unknown[] } {
   const errors: string[] = [];
   const title = typeof a.title === 'string' ? a.title.trim() : '';
   if (!title || title.length > 80) errors.push('title must be 1 to 80 characters.');
@@ -241,7 +305,11 @@ export function buildProject(a: { title?: unknown; genre?: unknown; bpm?: unknow
   if (typeof barsAll !== 'number' || !Number.isInteger(barsAll) || barsAll < 1 || barsAll > MAX_BARS) errors.push(`bars must be a whole number 1-${MAX_BARS}.`);
   if (!Array.isArray(a.tracks) || !a.tracks.length) errors.push('tracks must be a list with at least one track.');
   else if (a.tracks.length > 16) errors.push('At most 16 tracks.');
+  const song = a.sections === undefined ? null : parseSections(a.sections);
+  if (song) errors.push(...song.errors);
   if (errors.length) return { errors, substitutions: [] };
+  const sections = song?.sections ?? [];
+  let totalNotes = 0;
 
   const substitutions: SoundPick[] = [];
   const tracks: Track[] = [];
@@ -258,17 +326,37 @@ export function buildProject(a: { title?: unknown; genre?: unknown; bpm?: unknow
     if (t.pan !== undefined && (typeof t.pan !== 'number' || t.pan < -1 || t.pan > 1)) errors.push(`${at}: pan must be -1 (left) .. 1 (right).`);
     const name = typeof t.name === 'string' && t.name.trim() ? t.name.trim().slice(0, 40) : ROLE_LABEL[role];
 
-    let notes: Note[] = [];
-    if (t.pattern !== undefined && t.notes !== undefined) return void errors.push(`${at}: give pattern or notes, not both.`);
-    if (t.pattern !== undefined) {
-      const p = parseSteps(t.pattern);
-      if (typeof p === 'string') return void errors.push(`${at}: ${p}`);
-      notes = patternNotes(p.steps, p.length, bars);
-    } else if (t.notes !== undefined) {
-      const c = convertNotes(t.notes, bars);
-      c.errors.forEach((e) => errors.push(`${at}.${e}`));
-      notes = c.notes;
+    const base = notesOf(t, bars, at, errors);
+    // With sections: each section a track plays in gets a clip, the pattern repeated over the section (or the section's own variant).
+    let playsIn: Section[] = sections;
+    const variants = new Map<string, Note[]>();
+    if (sections.length) {
+      if (t.plays_in !== undefined) {
+        const names = Array.isArray(t.plays_in) ? t.plays_in : null;
+        if (!names) errors.push(`${at}: plays_in must be a list of section names.`);
+        else {
+          const hit = names.map((nm) => sections.find((x) => typeof nm === 'string' && x.name.toLowerCase() === nm.trim().toLowerCase()));
+          hit.forEach((h, k) => h || errors.push(`${at}: plays_in "${String(names[k])}" is not a section.`));
+          playsIn = sections.filter((x) => hit.includes(x));
+        }
+      }
+      if (t.variants !== undefined) {
+        const v = t.variants;
+        if (!v || typeof v !== 'object' || Array.isArray(v)) errors.push(`${at}: variants must be an object: section name -> { pattern | notes, bars? }.`);
+        else {
+          for (const [key, spec] of Object.entries(v as Record<string, { pattern?: unknown; notes?: unknown; bars?: unknown }>)) {
+            const sec = sections.find((x) => x.name.toLowerCase() === key.trim().toLowerCase());
+            if (!sec) { errors.push(`${at}.variants: "${key}" is not a section.`); continue; }
+            const vb = spec?.bars === undefined ? sec.bars : spec.bars;
+            if (typeof vb !== 'number' || !Number.isInteger(vb) || vb < 1 || vb > sec.bars) { errors.push(`${at}.variants.${key}: bars must be a whole number 1-${sec.bars}.`); continue; }
+            variants.set(sec.name, tileNotes(notesOf(spec ?? {}, vb, `${at}.variants.${key}`, errors), vb, sec.bars));
+          }
+        }
+      }
     }
+    const notes = sections.length ? playsIn.flatMap((sec) => variants.get(sec.name) ?? tileNotes(base, bars, sec.bars)) : base;
+    totalNotes += notes.length;
+    if (totalNotes > MAX_PROJECT_NOTES) return void errors.push(`The project would hold more than ${MAX_PROJECT_NOTES} notes. Use shorter sections or fewer notes.`);
     // Drums and fx always get a sound; bass / lead / chords with notes use the built-in synth unless a sound was asked for.
     const melodic = role === 'bass' || role === 'lead' || role === 'chords';
     const wantsSound = t.sound !== undefined || !melodic || notes.length === 0;
@@ -285,16 +373,70 @@ export function buildProject(a: { title?: unknown; genre?: unknown; bpm?: unknow
     };
     if (sound) track.synth = { ...SAMPLER_SETTINGS, sampleId: sound.id };
     if (typeof t.pan === 'number' && t.pan !== 0) track.fx = { pan: t.pan };
-    if (midi && notes.length) track.clips.push({ id: newId(), sampleId: '', start: 0, length: bars, offset: 0, notes });
+    if (midi && sections.length) {
+      for (const sec of playsIn) {
+        const sn = variants.get(sec.name) ?? tileNotes(base, bars, sec.bars);
+        if (sn.length) track.clips.push({ id: newId(), sampleId: '', start: sec.start, length: sec.bars, offset: 0, notes: sn });
+      }
+    } else if (midi && notes.length) track.clips.push({ id: newId(), sampleId: '', start: 0, length: bars, offset: 0, notes });
     tracks.push(track);
-    summary.push({ track: name, role, kind: track.kind, sound: sound ? sound.name : midi && !sound ? 'built-in synth' : null, ...(notes.length ? noteSummary(notes, bars) : { note_count: 0 }) });
+    summary.push({ track: name, role, kind: track.kind, sound: sound ? sound.name : midi && !sound ? 'built-in synth' : null, ...(sections.length ? { plays_in: playsIn.map((x) => x.name), note_count: notes.length } : notes.length ? noteSummary(notes, bars) : { note_count: 0 }) });
   });
   if (errors.length) return { errors, substitutions: [] };
   const project: Project = {
     id: newId(), name: title, bpm: bpm as number, key: key!, genre: typeof a.genre === 'string' ? a.genre.slice(0, 40) : undefined, sceneCount: SCENE_COUNT,
-    tracks, loop: { enabled: true, start: 0, end: Math.min(8, barsAll as number) }, updatedAt: now,
+    tracks, loop: { enabled: true, start: 0, end: Math.min(8, sections.length ? sections[0].bars : (barsAll as number)) }, updatedAt: now,
+    ...(sections.length ? { markers: sections.map((x) => ({ id: newId(), bar: x.start, name: x.name })) } : {}),
   };
   return { project, errors, substitutions, summary };
+}
+
+export type ArrangeOp = { op?: unknown; track_id?: unknown; role?: unknown; from_bar?: unknown; to_bar?: unknown; times?: unknown; name?: unknown; bar?: unknown };
+
+const isBar = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= MAX_SONG_BARS;
+
+/** Applies copy / section ops to a copy of the project; all or nothing. Bars count from 1 in the ops. */
+export function arrangeProject(project: Project, ops: ArrangeOp[], newId: () => string = uuid): { project: Project; errors: string[]; applied: string[] } {
+  const errors: string[] = [];
+  const applied: string[] = [];
+  const tracks = project.tracks.map((t) => ({ ...t, clips: [...t.clips] }));
+  let markers = [...(project.markers ?? [])];
+  ops.forEach((o, i) => {
+    const at = `ops[${i}]`;
+    if (o?.op === 'copy') {
+      const role = o.role === undefined ? undefined : ROLES.find((r) => r === o.role);
+      if ((o.track_id === undefined) === (role === undefined)) return void errors.push(`${at}: give exactly one of track_id or a valid role.`);
+      if (!isBar(o.from_bar) || !isBar(o.to_bar)) return void errors.push(`${at}: from_bar and to_bar must be whole bars 1-${MAX_SONG_BARS}.`);
+      const times = o.times === undefined ? 1 : o.times;
+      if (typeof times !== 'number' || !Number.isInteger(times) || times < 1 || times > 64) return void errors.push(`${at}: times must be a whole number 1-64.`);
+      const hits = tracks.filter((t) => (o.track_id !== undefined ? t.id === o.track_id : t.role === role));
+      if (hits.length !== 1) return void errors.push(`${at}: ${hits.length ? 'several tracks have this role, use track_id' : 'no such track'}.`);
+      const track = hits[0];
+      const fromBar = o.from_bar;
+      const src = track.clips.find((c) => c.start === fromBar - 1);
+      if (!src) return void errors.push(`${at}: "${track.name}" has no clip starting at bar ${o.from_bar}.`);
+      for (let k = 0; k < times; k++) {
+        const start = o.to_bar - 1 + k * src.length;
+        if (start + src.length > MAX_SONG_BARS) return void errors.push(`${at}: the copy would end after bar ${MAX_SONG_BARS}.`);
+        if (track.clips.some((c) => c.start < start + src.length && start < c.start + c.length)) return void errors.push(`${at}: a copy at bar ${start + 1} would overlap another clip of "${track.name}".`);
+        track.clips.push({ ...src, id: newId(), start, ...(src.notes ? { notes: src.notes.map((n) => ({ ...n })) } : {}) });
+      }
+      applied.push(`${track.name}: bar ${o.from_bar} copied to bar ${o.to_bar}${times > 1 ? ` x${times}` : ''}`);
+    } else if (o?.op === 'section') {
+      const name = typeof o.name === 'string' ? o.name.trim() : '';
+      if (!name || name.length > 40 || !isBar(o.bar)) return void errors.push(`${at}: section needs a name (1-40 characters) and a bar 1-${MAX_SONG_BARS}.`);
+      markers = markers.filter((m) => m.name.toLowerCase() !== name.toLowerCase());
+      markers.push({ id: newId(), bar: o.bar - 1, name });
+      applied.push(`section "${name}" at bar ${o.bar}`);
+    } else if (o?.op === 'remove_section') {
+      const name = typeof o.name === 'string' ? o.name.trim().toLowerCase() : '';
+      if (!markers.some((m) => m.name.toLowerCase() === name)) return void errors.push(`${at}: no section named "${String(o.name)}".`);
+      markers = markers.filter((m) => m.name.toLowerCase() !== name);
+      applied.push(`section "${String(o.name)}" removed`);
+    } else errors.push(`${at}: op must be copy, section or remove_section.`);
+  });
+  markers.sort((a, b) => a.bar - b.bar);
+  return { project: { ...project, tracks, ...(markers.length || project.markers ? { markers } : {}) }, errors, applied };
 }
 
 // ------------------------------------------------------------------ reading
