@@ -124,3 +124,22 @@ describe('MCP server', () => {
     expect(text).not.toContain('service-fake');
   });
 });
+
+describe('MCP server: a stalled database', () => {
+  it('answers a read tool with a structured error instead of hanging', async () => {
+    // The fake never answers by itself; it only rejects when the call's abort signal fires.
+    const f = jest.fn((_url: string | URL, init?: RequestInit) =>
+      new Promise<Response>((_res, rej) => init?.signal?.addEventListener('abort', () => rej(new Error('aborted')))),
+    ) as unknown as typeof fetch;
+    jest.useFakeTimers();
+    try {
+      const p = handle(rpc('tools/call', { name: 'samplevx_list_packs', arguments: {} }), env, f);
+      await jest.advanceTimersByTimeAsync(20000);
+      const r = await result(await p);
+      expect(r.isError).toBe(true);
+      expect(r.content[0].text).toBeTruthy();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});

@@ -245,14 +245,28 @@ const rpcError = (id: unknown, code: number, message: string) => reply({ jsonrpc
 const toolText = (text: string, isError = false) => ({ content: [{ type: 'text', text }], ...(isError ? { isError: true } : {}) });
 const toolJson = (data: unknown) => toolText(JSON.stringify(data, null, 2));
 
+const DB_TIMEOUT_MS = 8000; // one database call
+const TOOL_TIMEOUT_MS = 15000; // a whole tool call: a structured error instead of a hang
+
 class Db {
   constructor(private env: McpEnv, private f: Fetch) {}
   async rest(path: string, init: RequestInit = {}): Promise<unknown[] | null> {
-    const res = await this.f(`${this.env.supabaseUrl!.replace(/\/$/, '')}/rest/v1/${path}`, {
-      ...init,
-      headers: { apikey: this.env.serviceKey!, Authorization: `Bearer ${this.env.serviceKey!}`, 'Content-Type': 'application/json', ...(init.headers as Record<string, string>) },
-    });
-    return res.ok ? ((await res.json().catch(() => [])) as unknown[]) : null;
+    // Every database call has its own deadline: a stalled connection used to hang the whole tool call until the client gave up.
+    const started = Date.now();
+    try {
+      const res = await this.f(`${this.env.supabaseUrl!.replace(/\/$/, '')}/rest/v1/${path}`, {
+        ...init,
+        signal: AbortSignal.timeout(DB_TIMEOUT_MS),
+        headers: { apikey: this.env.serviceKey!, Authorization: `Bearer ${this.env.serviceKey!}`, 'Content-Type': 'application/json', ...(init.headers as Record<string, string>) },
+      });
+      const ms = Date.now() - started;
+      if (ms > 2000) console.warn(`mcp: slow database call (${ms} ms, ${path.split('?')[0]}, status ${res.status})`);
+      if (!res.ok) console.error(`mcp: database answered ${res.status} for ${path.split('?')[0]}`);
+      return res.ok ? ((await res.json().catch(() => [])) as unknown[]) : null;
+    } catch (e) {
+      console.error(`mcp: database call failed after ${Date.now() - started} ms (${path.split('?')[0]}): ${(e as Error)?.name ?? 'error'}`);
+      return null;
+    }
   }
 }
 
@@ -263,6 +277,17 @@ const PROFILE_COLS = 'handle,display_name,genre,bio';
 type Row = { id: string; name: string; bpm: number; created_at?: string; updated_at?: string; data?: Project | null };
 const newClipId = () => (globalThis as { crypto?: { randomUUID(): string } }).crypto?.randomUUID() ?? String(Math.random());
 const listItem = (r: Row) => ({ id: r.id, name: r.name, bpm: r.bpm, key: r.data?.key ?? null, genre: r.data?.genre ?? null, track_count: r.data?.tracks.length ?? 0, created_at: r.created_at, updated_at: r.updated_at });
+
+function withDeadline(p: Promise<unknown>, ms: number, name: string): Promise<unknown> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<unknown>((resolve) => {
+    timer = setTimeout(() => {
+      console.error(`mcp: tool ${name} exceeded ${ms} ms`);
+      resolve(toolText('Die Abfrage hat zu lange gedauert (timeout). Bitte gleich nochmal versuchen.', true));
+    }, ms);
+  });
+  return Promise.race([p, late]).finally(() => clearTimeout(timer));
+}
 
 async function callTool(name: string, args: Json, userId: string, env: McpEnv, f: Fetch) {
   const db = new Db(env, f);
@@ -522,7 +547,7 @@ export async function handle(req: Request, env: McpEnv, f: Fetch = fetch, nowMs:
       if (isWriteTool(tool) && !canWrite) return insufficientScope(env);
       // Read tools run while the grant is checked (one round trip less, a cold function timed out on slow clients); their answer is
       // dropped when the grant turns out revoked. Write tools wait for the grant first, so a revoked grant never writes.
-      const run = (): Promise<unknown> => callTool(name, args, who.userId, env, f).catch(() => toolText('Internal error.', true));
+      const run = (): Promise<unknown> => withDeadline(callTool(name, args, who.userId, env, f).catch(() => toolText('Internal error.', true)), TOOL_TIMEOUT_MS, name);
       const early = who.grantId && !isWriteTool(tool) ? run() : null;
       if (who.grantId) {
         // The access token lives 15 minutes, but a revoked grant ends it at once.
