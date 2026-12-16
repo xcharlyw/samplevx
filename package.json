@@ -5,6 +5,7 @@
   "dependencies": {
     "@audio/neural-runtime": "0.2.1",
     "@audio/neural-separate": "0.7.1",
+    "@bacons/apple-targets": "^5.0.0",
     "@config-plugins/react-native-webrtc": "^15.0.2",
     "@expo-google-fonts/barlow-condensed": "^0.4.1",
     "@expo-google-fonts/inter": "^0.4.2",
