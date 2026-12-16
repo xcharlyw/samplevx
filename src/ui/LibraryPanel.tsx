@@ -5,7 +5,8 @@ import { engine } from '../audio/engine';
 import { auditionSample, placeSample, type AuditionInfo } from '../lib/actions';
 import { BROWSER_CATS, SEARCHABLE, shownCat, searchWords, stepSelection, type BrowserCat } from '../lib/browser';
 import { allFolders, childFolders, countIn, nameOf } from '../lib/folders';
-import { listMidiFiles, loadDriveMidi, uploadFromDevice } from '../lib/deviceUpload';
+import { listMidiFiles, loadDriveMidi, uploadFolder, uploadFromDevice } from '../lib/deviceUpload';
+import { canPickFolder } from '../lib/folderPick';
 import type { DriveFile } from '../lib/drive';
 import { cancelStemSeparation, separateLibraryTune, startStemSeparation } from '../lib/stems';
 import { canSeparateLocally, stemModeFor } from '../lib/stemTexts';
@@ -262,13 +263,18 @@ function RecordPlace({ open }: { open: (path: string) => void }) {
   };
   return (
     <View style={s.place}>
-      <Txt style={s.note}>Mit dem Mikrofon aufnehmen (Ordner „Aufnahmen“) oder Audio-Dateien von diesem Gerät in die Library laden (Ordner „Uploads“). MIDI-Dateien (.mid) werden als MIDI-Spur ins Projekt geladen und in Google Drive unter LOOPVX / MIDI gespeichert.</Txt>
+      <Txt style={s.note}>Mit dem Mikrofon aufnehmen (Ordner „Aufnahmen“) oder Audio-Dateien von diesem Gerät in die Library laden (Ordner „Uploads“). „Ordner laden“ (Computer) holt einen ganzen Ordner mit allen Unterordnern, die Ordnerstruktur bleibt erhalten, Duplikate werden übersprungen. MIDI-Dateien (.mid) werden als MIDI-Spur ins Projekt geladen und in Google Drive unter LOOPVX / MIDI gespeichert.</Txt>
       <View style={s.wrap}>
         <RecordButton />
         <Btn small onPress={() => void upload()}>
           <Upload size={14} />
           Vom Gerät hochladen
         </Btn>
+        {canPickFolder && (
+          <Btn small accessibilityLabel="Ordner mit allen Unterordnern laden" onPress={() => void uploadFolder().catch((e) => toast(errorText(e), 'error'))}>
+            Ordner laden
+          </Btn>
+        )}
         <Btn small onPress={() => void showMidi()}>
           MIDI aus Drive
         </Btn>

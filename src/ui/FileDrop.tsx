@@ -1,6 +1,8 @@
 import { useEffect } from 'react';
 import { Platform } from 'react-native';
 import { autoDetectTempos, dropMidiData, placeSample } from '../lib/actions';
+import { importFolder } from '../lib/deviceUpload';
+import { droppedFolderEntries, readFolderEntries } from '../lib/folderPick';
 import { importDroppedFiles } from '../lib/samples';
 import { errorText, getState, setSamples, toast } from '../lib/store';
 import { cursorGrid, snapBars } from '../audio/timing';
@@ -25,6 +27,16 @@ export function FileDropHost() {
     const drop = async (e: DragEvent) => {
       if (!hasFiles(e)) return;
       e.preventDefault();
+      // Folders: the entries must be taken before the first await (the drop's item list is cleared afterwards).
+      const folders = droppedFolderEntries(e.dataTransfer?.items);
+      if (folders.length) {
+        try {
+          await importFolder(await readFolderEntries(folders));
+        } catch (err) {
+          toast(errorText(err), 'error');
+        }
+        return;
+      }
       const files = [...(e.dataTransfer?.files ?? [])];
       const target = document.elementsFromPoint(e.clientX, e.clientY).find((el) => el.closest('[data-ctx]'))?.closest('[data-ctx]');
       const trackId = target?.getAttribute('data-ctxid') ?? undefined;

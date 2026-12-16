@@ -75,6 +75,15 @@ export async function importDroppedFiles(_files: unknown[]): Promise<Sample[]> {
   return [];
 }
 
+/** Importing a folder exists on the web only. */
+export async function importFolderFiles(
+  _files: unknown[],
+  _have: Sample[],
+  _onProgress?: (done: number, total: number) => void,
+): Promise<{ samples: Sample[]; dupes: number; skipped: number }> {
+  return { samples: [], dupes: 0, skipped: 0 };
+}
+
 /** Let the user pick any one file (e.g. a .loopvx project backup) and read it. */
 export async function pickFile(type: string | string[] = '*/*'): Promise<{ name: string; data: ArrayBuffer } | null> {
   const result = await DocumentPicker.getDocumentAsync({ type, multiple: false, copyToCacheDirectory: true });
