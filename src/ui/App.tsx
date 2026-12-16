@@ -3,14 +3,14 @@ import { BarlowCondensed_600SemiBold, BarlowCondensed_700Bold } from '@expo-goog
 import { JetBrainsMono_400Regular, JetBrainsMono_500Medium } from '@expo-google-fonts/jetbrains-mono';
 import { useFonts } from 'expo-font';
 import { useEffect, useRef, useState } from 'react';
-import { BackHandler, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { BackHandler, Linking, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { engine } from '../audio/engine';
 import { preparePageAudio } from '../audio/pageAudio';
 import { C, font } from '../constants/theme';
 import { matchesKey } from '../lib/keymap';
 import { ensureStarterKit } from '../lib/starter';
-import { boot, dismissToast, getState, setBrowserW, setState, toast, useStore } from '../lib/store';
+import { boot, dismissToast, getState, subscribeStore, setBrowserW, setState, toast, useStore } from '../lib/store';
 import { getSession, useAuthReady, useSession } from '../lib/supabase';
 import { driveGrantedScope, driveLinked } from '../lib/drive';
 import { DRIVE_RECONNECT_HINT, googleHasOldScopes } from '../lib/googleScopes';
@@ -60,7 +60,9 @@ import { isFloatPanel, type WinId } from '../lib/windows';
 import type { ReactNode } from 'react';
 import { leaveChat } from '../lib/call';
 import { watchNotificationTaps } from '../lib/push';
-import { targetFromSearch, withoutOpen } from '../lib/deepLink';
+import { patchForTarget, targetFromSearch, targetFromUrl, withoutOpen } from '../lib/deepLink';
+import { syncWidgets } from '../lib/widgetSync';
+import { myPacks } from '../lib/packs';
 import { initSocial, openChatWith, watchSocialAuth } from '../lib/social';
 import { CallDock } from './CallDock';
 import { IncomingCall } from './IncomingCall';
@@ -402,8 +404,14 @@ export function App({ signedIn }: { signedIn?: ReactNode } = {}) {
         const target = targetFromSearch(window.location.search);
         if (target) {
           window.history.replaceState(null, '', window.location.pathname + withoutOpen(window.location.search));
-          setState(target === 'vocals' ? { vocalsOpen: true } : { panel: target });
+          setState(patchForTarget(target));
         }
+      }
+      // iPhone widgets open the app with samplevxnative://?open=record|idea|packs|project
+      if (Platform.OS !== 'web') {
+        const initial = await Linking.getInitialURL();
+        const t = initial ? targetFromUrl(initial) : null;
+        if (t) setState(patchForTarget(t));
       }
     });
     // Friends, chats and unread messages (a quiet no-op when signed out or the community tables are missing).
@@ -413,6 +421,25 @@ export function App({ signedIn }: { signedIn?: ReactNode } = {}) {
       .then(() => watchNotificationTaps((roomId) => openChatWith(roomId)))
       .catch((e) => console.warn('Community nicht verfügbar', e));
     void bootMidi();
+    if (Platform.OS === 'web') return;
+    const sub = Linking.addEventListener('url', ({ url }) => {
+      const t = targetFromUrl(url);
+      if (t) setState(patchForTarget(t));
+    });
+    // The widgets show the open project and the pack count: a snapshot after every change (identical ones are skipped).
+    let seen: unknown[] = [];
+    const push = () => {
+      const st = getState();
+      if (seen[0] === st.project && seen[1] === st.samples) return;
+      seen = [st.project, st.samples];
+      syncWidgets({ name: st.project.name, bpm: st.project.bpm, key: st.project.key, packs: myPacks(st.samples).length });
+    };
+    push();
+    const unsub = subscribeStore(push);
+    return () => {
+      sub.remove();
+      unsub();
+    };
   }, []);
 
   return (

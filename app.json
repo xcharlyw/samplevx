@@ -15,7 +15,12 @@
         "ITSAppUsesNonExemptEncryption": false
       },
       "bundleIdentifier": "com.samplevx.app",
-      "supportsTablet": true
+      "supportsTablet": true,
+      "entitlements": {
+        "com.apple.security.application-groups": [
+          "group.com.samplevx.app"
+        ]
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -67,7 +72,8 @@
           "cameraPermission": "SAMPLEVX nutzt die Kamera für Video-Calls mit deinen Freunden im Chat.",
           "microphonePermission": "SAMPLEVX nimmt mit dem Mikrofon auf, wenn du auf „Aufnehmen“ tippst, und überträgt deine Stimme in Video-Calls."
         }
-      ]
+      ],
+      "@bacons/apple-targets"
     ],
     "experiments": {
       "typedRoutes": true,

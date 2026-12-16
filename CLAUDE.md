@@ -1471,3 +1471,7 @@ Free 25-sample kit (5 Kick, 5 Hats, 5 Perc & Clap, 5 Bass, 5 Synth & Loops) for 
 ## MCP connector OAuth (issue #195)
 
 Per-user OAuth 2.1 for the SampleVX MCP (`docs/MCP.md`): Edge Function `mcp-oauth` + `supabase/functions/_shared/oauth.ts` (HS256 tokens, `MCP_OAUTH_SECRET`), consent page `public/mcp-connect.*` (SampleVX e-mail/password, no Google), `vercel.json` rewrites, tables `supabase/mcp-oauth.sql`. Tests `tests/mcpOauth.test.ts`. Static bearer fallback kept. **Never run live** (Claude/ChatGPT, real Supabase, Vercel rewrites): mocks and a local Deno server only. Keep `mcp-oauth` free of imports (cold start).
+
+## iPhone widgets (issue #204)
+
+Widget extension in `targets/widget` (`@bacons/apple-targets`, App Group `group.com.samplevx.app`): Letztes Projekt, Aufnehmen / Idee, Packs; links `samplevxnative://?open=project|record|idea|packs` (`lib/deepLink.ts`), data from `lib/widgetData.ts` written by `lib/widgetSync.ts`. Details and open points in `docs/WIDGETS.md`. Prebuild checked, Swift never compiled, not run on a device.
