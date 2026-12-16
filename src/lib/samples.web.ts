@@ -3,6 +3,8 @@ import { parseSampleName } from '../audio/timing';
 import { db } from '../storage/db';
 import type { Sample } from '../types';
 import { deviceFileKind, type DeviceImport } from './deviceFiles';
+import { planFolderImport } from './folderImport';
+import type { PickedFile } from './folderPick.web';
 import { uid } from './project';
 
 // Web implementation: audio blobs live in IndexedDB (like the original web app),
@@ -65,6 +67,33 @@ export async function importDroppedFiles(files: File[]): Promise<Sample[]> {
     samples.push(sample);
   }
   return samples;
+}
+
+/**
+ * A whole folder with its sub-folders: every audio file is stored (one at a time, so memory stays small) in the library folder
+ * that mirrors its path. Duplicates (same name and size as a library sample or an earlier file) are skipped. `onProgress` gets (done, total).
+ * The samples are local only: nothing here shares or uploads them (sharing is always an explicit action per sample).
+ */
+export async function importFolderFiles(
+  files: PickedFile[],
+  have: Sample[],
+  onProgress?: (done: number, total: number) => void,
+): Promise<{ samples: Sample[]; dupes: number; skipped: number }> {
+  const byPath = new Map(files.map((f) => [f.path, f.file]));
+  const plan = planFolderImport(files.map((f) => ({ path: f.path, size: f.file.size, mime: f.file.type })), have);
+  const samples: Sample[] = [];
+  let done = 0;
+  onProgress?.(0, plan.items.length);
+  for (const item of plan.items) {
+    const file = byPath.get(item.file.path)!;
+    const id = `local:${uid()}`;
+    await tx('readwrite', (st) => st.put(file, id));
+    const sample: Sample = { ...parseSampleName(item.name), id, name: item.name, folder: item.folder, size: file.size, addedAt: Date.now() };
+    await db.putSample(sample);
+    samples.push(sample);
+    onProgress?.(++done, plan.items.length);
+  }
+  return { samples, dupes: plan.dupes.length, skipped: plan.skipped };
 }
 
 /** Persist generated audio (e.g. an AI vocal) and register the sample. */
