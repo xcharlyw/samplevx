@@ -245,6 +245,7 @@ export function BottomBar({ pillOnly = false }: { pillOnly?: boolean } = {}) {
   const selection = useSelectionText();
   const [hint, setHint] = useState<string | null>(null);
   const vocalsOpen = useStore((st) => st.vocalsOpen);
+  const browserOpen = useStore((st) => st.browserOpen);
   const communityOpen = useStore((st) => st.panel === 'community');
   const unread = useSocial((st) => totalUnread(st));
   const mode: Mode = small ? 'phone' : 'desk';
@@ -262,6 +263,7 @@ export function BottomBar({ pillOnly = false }: { pillOnly?: boolean } = {}) {
   const mixer = t({ label: 'Mixer', text: wide, grow: true, cmd: 'mixer', on: mixerOpen, icon: (c, z) => <Mixer size={z} color={c} />, onPress: () => setState((st) => ({ panel: st.panel === 'mixer' ? 'none' : 'mixer' })) });
   const arrBtn = t({ label: 'Arrangement', caption: small ? 'Arrange' : 'Arrangement', text: wide, grow: true, cmd: 'view', on: arrange, icon: (c, z) => <TimelineIcon size={z} color={c} />, onPress: () => switchView('arrange') });
   const sesBtn = t({ label: 'Session-Grid', caption: 'Session', text: wide, grow: true, cmd: 'view', on: !arrange, icon: (c, z) => <GridIcon size={z} color={c} />, onPress: () => switchView('session') });
+  const libBtn = t({ label: 'Library', text: wide, grow: true, cmd: 'browser', on: browserOpen, icon: (c, z) => <LibraryIcon size={z} color={c} />, onPress: toggleBrowser });
   const undoBtn = t({ label: 'Rückgängig', caption: 'Rückgängig', grow: true, cmd: 'undo', disabled: !canUndo, icon: (c, z) => <Undo size={z} color={c} />, onPress: undo });
   const redoBtn = t({ label: 'Wiederholen', caption: 'Vor', grow: true, cmd: 'redo', disabled: !canRedo, icon: (c, z) => <Redo size={z} color={c} />, onPress: redo });
   const zoomOut = t({ label: 'Herauszoomen', caption: 'Zoom −', grow: true, cmd: 'zoomOut', icon: (c, z) => <ZoomOut size={z} color={c} />, onPress: () => zoomBy(1 / 1.4) });
@@ -311,7 +313,6 @@ export function BottomBar({ pillOnly = false }: { pillOnly?: boolean } = {}) {
 
   // The five main buttons (issue #181), the same on the iPhone's system bar: Studio, Library, Create (+), Packs, Community.
   const activeTab: Tab = useStore((st) => tabOfState(st) ?? 'arrange');
-  const browserOpen = useStore((st) => st.browserOpen);
   const choose = (tab: Tab) => {
     // The open page's own tab again goes back to Studio (Create closes its sheet).
     if (tab === activeTab && tab !== 'arrange') applyTab('arrange');
@@ -424,11 +425,12 @@ export function BottomBar({ pillOnly = false }: { pillOnly?: boolean } = {}) {
     <HintCtx.Provider value={setHint}>
       <View style={[s.desk, { paddingBottom: 7 + insets.bottom }]}>
         <View style={s.dSide}>
-          <Seg>{mixer}</Seg>
+          {/* Library and Mixer toggle side by side; no Studio / Arrangement button (the arrangement is always there). */}
           <Seg>
-            {arrBtn}
-            {FEATURES.session && sesBtn}
+            {libBtn}
+            {mixer}
           </Seg>
+          {FEATURES.session && <Seg>{arrBtn}{sesBtn}</Seg>}
           <Seg>
             {undoBtn}
             {redoBtn}
@@ -438,7 +440,7 @@ export function BottomBar({ pillOnly = false }: { pillOnly?: boolean } = {}) {
           {trackTools.length > 0 && <Seg>{trackTools}</Seg>}
         </View>
         <View style={s.dNav} accessibilityRole="tablist">
-          {navItems.map((it) => (
+          {navItems.filter((it) => it.tab === 'packs' || it.tab === 'community').map((it) => (
             <DeskNavItem key={it.tab} item={it} wide={wide} />
           ))}
         </View>
