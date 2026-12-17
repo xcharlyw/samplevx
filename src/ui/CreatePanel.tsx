@@ -7,7 +7,7 @@ import { uploadFromDevice } from '../lib/deviceUpload';
 import { errorText, getState, setState, toast } from '../lib/store';
 import { addTrack, newProject } from './commands';
 import { Txt } from './kit';
-import { useAppDims } from './hooks';
+import { useAppDims, useSmall } from './hooks';
 import { radialLayout, type Anchor } from '../lib/radialMenu';
 import { NATIVE_TABS, TAB_BAR_EXTRA } from '../lib/nativeTabs';
 
@@ -45,12 +45,18 @@ const ITEMS: Item[] = [
   { label: 'Aufnehmen', short: 'Rec', hint: 'Aufnahme auf der gewählten Spur starten oder beenden', icon: '●', run: () => void toggleTrackRecording() },
 ];
 
+/** On a phone the fan shows only these five (issue #212); the rest is in the Datei / ☰ menu and the panels. */
+export const PHONE_ITEMS = ['Neues Projekt', 'Audio-Spur', 'MIDI-Spur', 'Sample importieren', 'AI Vocals'];
+export const PHONE_MAX = 5;
+
 /** These do not open a panel themselves, so the menu is closed for them. */
 const CLOSES_FIRST = new Set(['Neues Projekt', 'Sample importieren', 'Audio-Spur', 'MIDI-Spur', 'Aufnehmen']);
 
 export function CreatePanel() {
   const { width, height } = useAppDims();
   const insets = useSafeAreaInsets();
+  const small = useSmall();
+  const items = small ? ITEMS.filter((it) => PHONE_ITEMS.includes(it.label)).slice(0, PHONE_MAX) : ITEMS;
   const close = () => setState({ panel: 'none' });
 
   // Escape closes the menu (web).
@@ -65,14 +71,14 @@ export function CreatePanel() {
 
   const fallback: Anchor = { x: width / 2, y: height - insets.bottom - (NATIVE_TABS ? TAB_BAR_EXTRA - 8 : 36) };
   const a = anchor ?? fallback;
-  const lay = radialLayout(a, ITEMS.length, { width, height }, insets.top + 8);
+  const lay = radialLayout(a, items.length, { width, height }, insets.top + 8);
 
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
       {/* Outside tap closes. */}
       <Pressable accessibilityRole="button" accessibilityLabel="Menü schließen" onPress={close} style={[StyleSheet.absoluteFill, s.backdrop]} />
       <View accessibilityRole="menu" accessibilityLabel="Erstellen" pointerEvents="box-none" style={StyleSheet.absoluteFill}>
-        {ITEMS.map((it, i) => {
+        {items.map((it, i) => {
           const pos = lay.items[i];
           return (
             <Pressable
