@@ -73,6 +73,7 @@ import { SongtextPanel } from './SongtextPanel';
 import { NotesPanel } from './NotesPanel';
 import { SettingsPanel } from './SettingsPanel';
 import { MelodyTrainPanel } from './MelodyTrainPanel';
+import { KeyboardPopup } from './KeyboardPopup';
 
 const getStateBrowserW = () => getState().browserW;
 
@@ -112,6 +113,7 @@ function panelBody(panel: Panel) {
       {panel === 'plugins' && <PluginPanel />}
       {panel === 'community' && <CommunityPanel />}
       {panel === 'packs' && <PacksPanel />}
+      {panel === 'keyboard' && <KeyboardPopup />}
     </>
   );
 }
@@ -166,6 +168,11 @@ export function Shell({ page }: { page?: Tab } = {}) {
     setState({ sheetSize: 'full', sheetScale: next });
     if (phase === 'end') dragStart.current = 0;
   });
+
+  // Panels replace each other: AI Vocals is a window of its own, so opening any panel closes it (and the other way round, see commands).
+  useEffect(() => {
+    if (panel !== 'none' && panel !== 'create' && !small && getState().vocalsOpen) setState({ vocalsOpen: false });
+  }, [panel, small]);
 
   // Live layout: on a wide screen the Library is the browser column, not a panel.
   useEffect(() => {

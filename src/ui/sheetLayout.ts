@@ -55,14 +55,20 @@ export const DETAIL_PANELS = ['clip', 'piano', 'devices', 'instrument', 'automat
 export const PHONE_MIXER = 0.62;
 
 /** Panels that must not take the arrangement away (Karl: only the export may): they dock on a phone and float beside it on a wide screen. */
-export const STAY_PANELS = ['community', 'arranger'] as const;
+export const STAY_PANELS = ['community'] as const;
+
+/** Dialog panels in the middle of the screen, like AI Vocals (Karl, issue #214): the same window for Songtext, Arranger and Keyboard. */
+export const CENTER_PANELS = ['export', 'arranger', 'songtext', 'keyboard'] as const;
 
 export function placementFor(panel: string, size: SheetSize, win: { width: number; height: number }, wide: boolean, scale = 1): SheetLayout & { detail: boolean } {
   // A phone's full-size mixer docks above the transport bar instead of covering it, so the mixer button closes it again.
   if (!wide && panel === 'mixer' && size === 'full') {
     return { docked: true, width: win.width, height: Math.max(MIN_DOCKED, Math.round(win.height * PHONE_MIXER * scale)), detail: true };
   }
-  if (size === 'full' && scale >= 1 && panel === 'export') return { docked: false, width: Math.min(480, win.width - 24), center: true, detail: false };
+  if (size === 'full' && scale >= 1 && (CENTER_PANELS as readonly string[]).includes(panel)) {
+    const w = panel === 'export' ? 480 : panel === 'keyboard' ? 720 : 560;
+    return { docked: false, width: Math.min(w, win.width - 24), center: true, detail: false };
+  }
   if (size === 'full' && scale >= 1 && (STAY_PANELS as readonly string[]).includes(panel)) {
     if (!wide) return { docked: true, width: win.width, height: Math.max(MIN_DOCKED, Math.round(win.height * PHONE_MIXER)), detail: false };
     return { docked: false, modeless: true, width: Math.min(420, win.width), detail: false };

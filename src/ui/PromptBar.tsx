@@ -354,7 +354,9 @@ export function PromptBar() {
     // A phone with a panel open (e.g. the docked mixer) keeps its small arrangement free of floating buttons.
     if (small && panelOpen && !busy) return null;
     // On a phone the buttons stay round and small: wide pills covered the tracks and the session rows.
-    return small ? (
+    // Desktop: the bottom strip is the one entry to AI Vocals / Arranger / Songtext (issue #214), no floating duplicates.
+    if (!small) return busy ? <View style={[s.fab, { alignItems: 'flex-end' }]}><GeneratingStrip onCancel={cancel} /></View> : null;
+    return (
       <View style={[s.fab, { bottom: 10 + inset, alignItems: 'flex-end' }]}>
         {busy && <GeneratingStrip onCancel={cancel} />}
         {!panelOpen && (
@@ -371,23 +373,6 @@ export function PromptBar() {
             </Pressable>
           </View>
         )}
-      </View>
-    ) : (
-      <View style={[s.fab, { alignItems: 'flex-end', gap: 8 }]}>
-        {busy && <GeneratingStrip onCancel={cancel} />}
-        <View style={{ flexDirection: 'row', gap: 8 }}>
-          <Btn accessibilityLabel="AI Arranger" onPress={() => setState({ panel: 'arranger' })}>
-            <Sparkle size={16} />
-            AI Arranger
-          </Btn>
-          <Btn accessibilityLabel="AI Songtext" onPress={openSongtext}>
-            ✎ AI Songtext
-          </Btn>
-          <Btn kind="primary" accessibilityLabel={VOCAL.title} onPress={() => setOpen(true)}>
-            <Sparkle size={16} color={C.accentInk} />
-            {VOCAL.title}
-          </Btn>
-        </View>
       </View>
     );
   }
