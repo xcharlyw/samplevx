@@ -1,3 +1,4 @@
+import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { C, font } from '../constants/theme';
@@ -10,6 +11,7 @@ import { canRemoveProblem, problemKindText, withoutProblems, type SyncProblem } 
 import { db } from '../storage/db';
 import { confirmDestructive } from './confirm';
 import { resetSync, syncNow } from '../lib/sync';
+import { DELETE_CONFIRM_TEXT, DELETE_CONFIRM_TITLE, deleteAccount } from '../lib/accountDeletion';
 import { isEmailOnlyUser } from '../lib/emailAuth';
 import { connectDrive, signIn, signOut, useSession } from '../lib/supabase';
 import { UI_SCALES, UI_SCALE_LABEL } from '../lib/uiScale';
@@ -27,6 +29,22 @@ const MORE: { panel: Panel; label: string; note: string }[] = [
 export function SettingsPanel() {
   const session = useSession();
   const uiScale = useStore((st) => st.uiScale);
+  const router = useRouter();
+  const [deleting, setDeleting] = useState(false);
+  const removeAccount = async () => {
+    if (deleting || !(await confirmDestructive(DELETE_CONFIRM_TITLE, DELETE_CONFIRM_TEXT, 'Konto löschen'))) return;
+    setDeleting(true);
+    const error = await deleteAccount();
+    setDeleting(false);
+    if (error) return toast(error, 'error');
+    await signOut().catch(() => undefined);
+    resetSync();
+    toast('Konto gelöscht');
+  };
+  const openLegal = (path: '/privacy' | '/terms') => {
+    setState({ panel: 'none' });
+    router.push(path);
+  };
 
   return (
     <Sheet title="Einstellungen">
@@ -40,6 +58,12 @@ export function SettingsPanel() {
               </Txt>
               <Btn small onPress={() => void signOut().then(resetSync)}>
                 Abmelden
+              </Btn>
+            </View>
+            <View style={[s.row, { marginTop: 10 }]}>
+              <Txt style={[s.note, { flex: 1 }]}>Löscht dein Konto und die Server-Daten. Drive-Dateien und Geräte-Daten bleiben.</Txt>
+              <Btn small kind="danger" onPress={() => void removeAccount()}>
+                {deleting ? 'Löscht …' : 'Konto löschen'}
               </Btn>
             </View>
             {isEmailOnlyUser(session.user) ? (
@@ -89,6 +113,17 @@ export function SettingsPanel() {
             </Btn>
           </View>
         ))}
+      </Section>
+
+      <Section title="Rechtliches">
+        <View style={s.chips}>
+          <Chip variant="ghost" onPress={() => openLegal('/privacy')}>
+            Datenschutz
+          </Chip>
+          <Chip variant="ghost" onPress={() => openLegal('/terms')}>
+            Nutzungsbedingungen
+          </Chip>
+        </View>
       </Section>
     </Sheet>
   );
