@@ -118,13 +118,6 @@ export function TopBar() {
         {brand}
         <Txt style={[s.logo, { color: C.accent, paddingHorizontal: 0 }]}>{accent}</Txt>
       </Txt>
-      {/* Issue #141: the Library button sits on the left, above the browser column it opens. */}
-      {!small && (
-        <Pill accessibilityLabel="Sample-Library" onPress={toggleBrowser}>
-          <LibraryIcon size={16} color={iconColor(browserOpen)} />
-          <Txt style={browserOpen ? { color: C.accent } : undefined}>Library</Txt>
-        </Pill>
-      )}
       <Pill style={small && sm.pill} accessibilityLabel="Projekte" onPress={() => setState({ panel: 'projects' })}>
         <Txt numberOfLines={1} style={{ maxWidth: small ? 96 : 160 }}>
           {project.name}
@@ -147,6 +140,7 @@ export function TopBar() {
         </>
       )}
 
+      {!small && <Spacer />}
       <PillGroup>
         {!small && (
           <IconBtn accessibilityLabel="Zum Anfang" onPress={() => setCursor(0)}>
@@ -189,6 +183,11 @@ export function TopBar() {
       {!small && (
         <>
           <Spacer />
+          {/* Issue #211: the Library button sits at the right, above the browser column it opens. */}
+          <Pill accessibilityLabel="Sample-Library" onPress={toggleBrowser}>
+            <LibraryIcon size={16} color={iconColor(browserOpen)} />
+            <Txt style={browserOpen ? { color: C.accent } : undefined}>Library</Txt>
+          </Pill>
           <Pill accessibilityLabel="Exportieren" onPress={() => setState({ panel: 'export' })}>
             <Export size={16} />
             <Txt>Export</Txt>

@@ -1,4 +1,4 @@
-import { BAR_HEIGHT, bigger, clampScale, fullHeight, stepSheet, browserWidth, placementFor, sheetLayout, smaller } from './sheetLayout';
+import { BAR_HEIGHT, dockedBounds, bigger, clampScale, fullHeight, stepSheet, browserWidth, placementFor, sheetLayout, smaller } from './sheetLayout';
 
 describe('sheet layout', () => {
   it('is a side panel in full size and docked below', () => {
@@ -81,5 +81,13 @@ describe('scaled full size', () => {
     expect(clampScale(0.98)).toBe(1);
     expect(clampScale(0.1)).toBe(0.25);
     expect(clampScale(0.5)).toBe(0.5);
+  });
+});
+
+describe('Library column on the right', () => {
+  it('stops detail panels at the column and lets other docked sheets reach the edge', () => {
+    expect(dockedBounds(true, 360)).toEqual({ left: 0, right: 360 });
+    expect(dockedBounds(false, 360)).toEqual({ left: 0, right: 0 });
+    expect(dockedBounds(true, 0)).toEqual({ left: 0, right: 0 });
   });
 });
