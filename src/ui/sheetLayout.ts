@@ -65,7 +65,7 @@ export function placementFor(panel: string, size: SheetSize, win: { width: numbe
   if (!wide && panel === 'mixer' && size === 'full') {
     return { docked: true, width: win.width, height: Math.max(MIN_DOCKED, Math.round(win.height * PHONE_MIXER * scale)), detail: true };
   }
-  if (size === 'full' && scale >= 1 && (CENTER_PANELS as readonly string[]).includes(panel)) {
+  if (size === 'full' && scale >= 1 && (CENTER_PANELS as readonly string[]).includes(panel) && (wide || panel === 'export')) {
     const w = panel === 'export' ? 480 : panel === 'keyboard' ? 720 : 560;
     return { docked: false, width: Math.min(w, win.width - 24), center: true, detail: false };
   }

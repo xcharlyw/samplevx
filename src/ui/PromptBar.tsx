@@ -446,9 +446,11 @@ export function PromptBar() {
             <Txt style={s.badgeText}>BETA</Txt>
           </View>
           <Spacer />
-          <IconBtn onPress={() => setOpen(false)} accessibilityLabel="Schließen">
-            <Close size={16} />
-          </IconBtn>
+          <View style={{ flexShrink: 0 }}>
+            <IconBtn onPress={() => setOpen(false)} accessibilityLabel="Schließen">
+              <Close size={16} />
+            </IconBtn>
+          </View>
         </View>
         {busy && <GeneratingStrip onCancel={cancel} />}
         <ScrollView style={{ maxHeight: Math.round(Math.min(height * 0.66, height - inset - 200)) }} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
@@ -791,7 +793,7 @@ const s = StyleSheet.create({
     shadowOffset: { width: 0, height: 20 },
     elevation: 12,
   },
-  top: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 },
+  top: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBottom: 8 },
   badge: { borderWidth: 1, borderColor: '#ff4d7d', borderRadius: 999, paddingHorizontal: 6, paddingVertical: 1 },
   badgeText: { fontSize: 10, ...font(700), color: '#ff4d7d' },
   promptRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },

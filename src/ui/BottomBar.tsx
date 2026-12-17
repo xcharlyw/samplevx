@@ -434,7 +434,7 @@ export function BottomBar({ pillOnly = false }: { pillOnly?: boolean } = {}) {
     <HintCtx.Provider value={setHint}>
       <View style={[s.desk, { paddingBottom: 7 + insets.bottom }]}>
         <View style={s.dSide}>
-          {/* Library and Community are not down here (issue #214): Library is at the top right, Community in the menu. */}
+          {/* Library and Community are not down here (issue #214): Library and Community are at the top right. */}
           <Seg>{mixer}</Seg>
           {FEATURES.session && <Seg>{arrBtn}{sesBtn}</Seg>}
           <Seg>

@@ -12,8 +12,9 @@ import { toggleBrowser } from './commands';
 import { useEngine, usePlayhead, useSmall } from './hooks';
 import { NATIVE_TABS } from '../lib/nativeTabs';
 import { useSession } from '../lib/supabase';
+import { totalUnread, useSocial } from '../lib/social';
 import { Export, LibraryIcon, LoopIcon, Metronome, More, PackIcon, Play, Rewind, SelectArrow, Stop, Users } from './icons';
-import { IconBtn, Mono, Pill, PillGroup, Spacer, Txt, iconColor } from './kit';
+import { Badge, IconBtn, Mono, Pill, PillGroup, Spacer, Txt, iconColor } from './kit';
 
 function Position({ small }: { small: boolean }) {
   const bpm = useStore((s) => s.project.bpm);
@@ -100,6 +101,7 @@ export function TopBar() {
   const browserOpen = useStore((s) => s.browserOpen);
   const playing = useEngine(() => engine.playing);
   const small = useSmall();
+  const unread = useSocial((st) => totalUnread(st));
   const [bpmText, setBpmText] = useState<string | null>(null);
 
   const commitBpm = () => {
@@ -186,10 +188,15 @@ export function TopBar() {
             <LibraryIcon size={16} color={iconColor(browserOpen)} />
             <Txt style={browserOpen ? { color: C.accent } : undefined}>Library</Txt>
           </Pill>
-          {/* Export lives only in the Datei menu; Packs takes its place (issue #214). Community is reached from the menu, not up here. */}
+          {/* Export lives only in the Datei menu; Packs takes its place (issue #214). Community stays up here (Karl, 17 Dec); the bottom bar has none. */}
           <Pill accessibilityLabel="Packs" onPress={() => setState((st) => ({ panel: st.panel === 'packs' ? 'none' : 'packs' }))}>
             <PackIcon size={16} />
             <Txt>Packs</Txt>
+          </Pill>
+          <Pill accessibilityLabel="Community" onPress={() => setState((st) => ({ panel: st.panel === 'community' ? 'none' : 'community' }))}>
+            <Users size={16} />
+            <Txt>Community</Txt>
+            {unread > 0 && <Badge n={unread} />}
           </Pill>
           <AccountButton />
         </>
