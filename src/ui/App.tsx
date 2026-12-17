@@ -10,6 +10,8 @@ import { preparePageAudio } from '../audio/pageAudio';
 import { C, font } from '../constants/theme';
 import { matchesKey } from '../lib/keymap';
 import { ensureStarterKit } from '../lib/starter';
+import { onboardingSeen } from '../lib/onboarding';
+import { Onboarding } from './Onboarding';
 import { boot, dismissToast, getState, subscribeStore, setBrowserW, setState, toast, useStore } from '../lib/store';
 import { getSession, useAuthReady, useSession } from '../lib/supabase';
 import { driveGrantedScope, driveLinked } from '../lib/drive';
@@ -393,6 +395,7 @@ export function App({ signedIn }: { signedIn?: ReactNode } = {}) {
     void Promise.all([boot(), getSession()]).then(async ([, s]) => {
       startSync();
       ensureStarterKit();
+      if (s && !(await onboardingSeen())) setState({ onboarding: true });
       // Signed in without a Drive grant: the connect step is the next thing to do. A deep link below still wins.
       // an e-mail account has no Google, so no Drive step
       if (s && isEmailOnlyUser(s.user)) {
@@ -457,6 +460,7 @@ export function App({ signedIn }: { signedIn?: ReactNode } = {}) {
         signedIn ?? (
           <ZoomBox>
             <Shell />
+            <Onboarding />
           </ZoomBox>
         )
       ) : (

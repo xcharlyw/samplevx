@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Linking, StyleSheet, View } from 'react-native';
 import { C, font } from '../constants/theme';
+import { PRIVACY_URL, TERMS_URL } from '../config';
+import { deleteAccountOnServer } from '../lib/packShop';
+import { resetOnboarding } from '../lib/onboarding';
 import { driveGrantedScope, driveLinked } from '../lib/drive';
 import { usedSampleIds } from '../lib/duplicates';
 import { DRIVE_RECONNECT_HINT, googleHasOldScopes } from '../lib/googleScopes';
@@ -23,6 +26,25 @@ const MORE: { panel: Panel; label: string; note: string }[] = [
   { panel: 'record', label: 'Aufnahme', note: 'Einzähler, Latenz, Quantisierung' },
   { panel: 'plugins', label: 'Ableton-Plugins', note: 'SAMPLEVX Bridge, Plugin-Schlüssel' },
 ];
+
+/** Account deletion (App Store guideline 5.1.1(v)): asks first, then the server removes the account, then this device signs out. */
+async function removeAccount(): Promise<void> {
+  const ok = await confirmDestructive(
+    'Konto endgültig löschen?',
+    'Dein Konto, dein Profil, Chats, geteilte Samples und gekaufte Packs werden vom Server gelöscht. Das geht nicht rückgängig. Gekaufte Packs sind danach weg.',
+    'Konto löschen',
+  );
+  if (!ok) return;
+  try {
+    await deleteAccountOnServer();
+    await signOut().catch(() => undefined);
+    resetSync();
+    setState({ panel: 'none' });
+    toast('Dein Konto wurde gelöscht.');
+  } catch (e) {
+    toast(errorText(e), 'error');
+  }
+}
 
 export function SettingsPanel() {
   const session = useSession();
@@ -63,6 +85,33 @@ export function SettingsPanel() {
             </View>
           </>
         )}
+      </Section>
+
+      <Section title="Datenschutz & Konto">
+        <View style={s.row}>
+          <Btn small onPress={() => void Linking.openURL(PRIVACY_URL)}>
+            Datenschutzerklärung
+          </Btn>
+          <Btn small onPress={() => void Linking.openURL(TERMS_URL)}>
+            Nutzungsbedingungen
+          </Btn>
+          <Btn small onPress={() => void resetOnboarding().then(() => setState({ panel: 'none', onboarding: true }))}>
+            Einführung nochmal
+          </Btn>
+        </View>
+        {session ? (
+          <>
+            <Txt style={[s.note, { marginTop: 12 }]}>
+              „Konto löschen“ entfernt dein SampleVX-Konto mit Profil, Freunden, Chats, geteilten Samples und Käufen vom Server. Dateien in deinem
+              Google Drive (Ordner LOOPVX) und Daten auf diesem Gerät bleiben bestehen: die löschst du selbst.
+            </Txt>
+            <View style={[s.row, { marginTop: 8 }]}>
+              <Btn small kind="danger" onPress={() => void removeAccount()}>
+                Konto löschen
+              </Btn>
+            </View>
+          </>
+        ) : null}
       </Section>
 
       <Section title="Anzeige">

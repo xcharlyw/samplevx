@@ -25,6 +25,10 @@ export const PUSH_ENDPOINT = `${API_BASE}/push`;
 /** The Starter-Kit WAVs and manifest.json (public/starter). Native has no web origin, so it reads them from the live site. */
 export const STARTER_BASE = Platform.OS === 'web' ? '/starter' : 'https://loopvx-native.vercel.app/starter';
 /** The pack shop: Stripe checkout, owner-only file URLs, webhook (api/packs.ts). */
+/** Public site: the privacy policy and terms pages are static files in public/. */
+export const SITE_URL = 'https://loopvx-native.vercel.app';
+export const PRIVACY_URL = `${SITE_URL}/privacy`;
+export const TERMS_URL = `${SITE_URL}/terms`;
 export const PACKS_ENDPOINT = `${API_BASE}/packs`;
 /** Gemini arrangement planner (the key stays on the server). */
 export const ARRANGE_ENDPOINT = `${API_BASE}/arrange`;

@@ -2,6 +2,8 @@
 //   GET  ?action=config                       is Stripe set up? (public, no secrets)
 //   POST {action:'checkout', packId}          signed in: starts a Stripe Checkout for the WEB price, answers {url}
 //   POST {action:'files', packId}             signed in AND entitled: signed download URLs of the pack's files
+//   POST {action:'delete-account', confirm:'LÖSCHEN'}   signed in: deletes the caller's account and their uploaded files (App Store 5.1.1(v)).
+//        Lives here only because of Vercel's function count; it needs the same service-role key.
 //   POST with header `stripe-signature`       Stripe webhook: verified, then writes order + entitlement
 // The entitlement is only ever written here, with the service-role key, after Stripe says "paid" (or by hand in SQL for a test /
 // review account). The app never decides ownership. No ALLOWED_EMAILS: every signed-in user may buy.
@@ -158,14 +160,38 @@ async function webhook(req: Request): Promise<Response> {
   return text(200, 'ok');
 }
 
+/** Buckets that hold files under `<user id>/`. Rows cascade with the auth user, storage objects do not. */
+const USER_BUCKETS = ['community', 'avatars'];
+
+async function removeUserFiles(bucket: string, userId: string): Promise<void> {
+  const list = await service(`/storage/v1/object/list/${bucket}`, { method: 'POST', body: JSON.stringify({ prefix: userId, limit: 1000 }) });
+  if (!list.ok) return;
+  const names = ((await list.json()) as { name?: string }[]).map((o) => o.name).filter((n): n is string => !!n);
+  if (!names.length) return;
+  await service(`/storage/v1/object/${bucket}`, { method: 'DELETE', body: JSON.stringify({ prefixes: names.map((n) => `${userId}/${n}`) }) });
+}
+
+/** Deletes the caller's own account: their files, then the auth user (all their rows cascade). Never takes an id from the client. */
+async function deleteAccount(req: Request, confirm: unknown): Promise<Response> {
+  if (!sb()?.service) return text(503, 'Konto löschen ist auf dem Server nicht eingerichtet');
+  if (confirm !== 'LÖSCHEN') return text(400, 'Bestätigung fehlt');
+  const who = await userOf(req);
+  if ('error' in who) return text(who.status, who.error);
+  for (const bucket of USER_BUCKETS) await removeUserFiles(bucket, who.id).catch(() => undefined);
+  const res = await service(`/auth/v1/admin/users/${encodeURIComponent(who.id)}`, { method: 'DELETE' });
+  if (!res.ok) return text(502, 'Konto konnte nicht gelöscht werden');
+  return Response.json({ deleted: true });
+}
+
 export async function POST(req: Request): Promise<Response> {
   if (req.headers.get('stripe-signature')) return webhook(req);
-  let body: { action?: unknown; packId?: unknown };
+  let body: { action?: unknown; packId?: unknown; confirm?: unknown };
   try {
     body = (await req.json()) as typeof body;
   } catch {
     return text(400, 'Ungültige Anfrage');
   }
+  if (body.action === 'delete-account') return deleteAccount(req, body.confirm);
   if (!validId(body.packId)) return text(400, 'Ungültige Anfrage');
   if (body.action === 'checkout') return checkout(req, body.packId);
   if (body.action === 'files') return files(req, body.packId);

@@ -128,3 +128,9 @@ export function stopPackPreview(): void {
   if (playing) engine.stopPreview();
   playing = null;
 }
+
+/** Deletes the signed-in account on the server (rows, uploaded files, the login). The caller then clears the device. */
+export async function deleteAccountOnServer(): Promise<void> {
+  const res = await call({ action: 'delete-account', confirm: 'LÖSCHEN' });
+  if (!res.ok) throw new Error((await res.text()) || 'Konto konnte nicht gelöscht werden');
+}

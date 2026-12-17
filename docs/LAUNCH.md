@@ -45,3 +45,13 @@ Status: **BLOCKER** = cannot ship / will be rejected without it, **TODO** = shou
 3. Account deletion + report/block in Community (code work).
 4. Decide iOS shop: hide prices on iOS for v1, or build IAP.
 5. TestFlight on a real iPhone, then submit.
+
+
+## Update (privacy, deletion, onboarding)
+
+| Status | Item |
+|---|---|
+| DONE (draft) | `public/privacy.html`, `public/terms.html` (`/privacy`, `/terms`), linked in Einstellungen → Datenschutz & Konto. **Placeholders `[BETREIBER]` / `[KONTAKT-E-MAIL]` and the legal review are still open**; use these URLs in App Store Connect and the Google OAuth screen. |
+| DONE | Account deletion: `POST api/packs {action:'delete-account', confirm:'LÖSCHEN'}` (service role; deletes the caller's files in `community`/`avatars`, then the auth user, rows cascade). Button "Konto löschen" in Einstellungen. Drive files and device data stay (said in the dialog). Orders cascade too: check Austrian bookkeeping retention with the tax advisor. |
+| DONE | First-run onboarding (3 cards, kv `onboarded`), repeatable from Einstellungen. |
+| TODO | Needs `SUPABASE_SERVICE_ROLE_KEY` on Vercel (same as packs). Never run against real Supabase: mocks only. Not clicked through in a browser or on a device. |

@@ -68,6 +68,8 @@ export interface AppState {
   exportProgress: ExportProgress | null;
   /** A library folder the Library should open (set after stems arrive), consumed by the Library. */
   libraryJump: string | null;
+  /** First-run introduction visible (lib/onboarding.ts). */
+  onboarding: boolean;
   /** Wide screens: the Library as Live's browser column on the left (independent of the open panel). */
   browserOpen: boolean;
   communityTab: CommunityTab;
@@ -158,6 +160,7 @@ let state: AppState = {
   stemMode: null,
   exportProgress: null,
   libraryJump: null,
+  onboarding: false,
   browserOpen: false,
   communityTab: 'chats',
   browserCat: 'samples',
