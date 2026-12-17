@@ -141,12 +141,12 @@ export function Shell({ page }: { page?: Tab } = {}) {
   const browser = menuBar && browserOpen;
   const wantedW = useStore((st) => st.browserW);
   const browserW = browser ? browserWidth(width, wantedW) : 0;
-  // The browser's right edge: drag it to make the column wider or narrower (remembered on this device).
+  // The browser's left edge (the Library sits at the right, like Suno Studio): drag it to make the column wider or narrower (remembered on this device).
   const edgeStart = useRef(0);
   const edge = useDrag('start', browser, (dx, _dy, phase) => {
     if (phase === 'cancel') return;
     if (edgeStart.current === 0) edgeStart.current = browserW;
-    setState({ browserW: browserWidth(width, edgeStart.current + dx) });
+    setState({ browserW: browserWidth(width, edgeStart.current - dx) });
     if (phase === 'end') {
       setBrowserW(getStateBrowserW());
       edgeStart.current = 0;
@@ -197,14 +197,6 @@ export function Shell({ page }: { page?: Tab } = {}) {
       {!pagePanel && <TopBar />}
       {/* A docked panel takes its height from the arrangement, so the tracks above stay visible and scrollable. */}
       <View style={s.row}>
-        {browser && (
-          <View style={[s.browser, { width: browserW }]}>
-            <SheetPlace.Provider value={BROWSER_PLACE}>
-              <LibraryPanel />
-            </SheetPlace.Provider>
-            <View {...edge} accessibilityLabel="Browserbreite ziehen" style={[s.edge, web({ touchAction: 'none', cursor: 'ew-resize' })]} />
-          </View>
-        )}
         {pagePanel ? (
           <View style={[s.main, { backgroundColor: C.bg2, paddingBottom: insets.bottom + TAB_BAR_EXTRA }]}>
             <SheetPlace.Provider value={PAGE_PLACE}>{panelBody(pagePanel as Panel)}</SheetPlace.Provider>
@@ -221,6 +213,14 @@ export function Shell({ page }: { page?: Tab } = {}) {
             </BarInsetContext.Provider>
           </View>
         )}
+        {browser && (
+          <View style={[s.browser, { width: browserW }]}>
+            <SheetPlace.Provider value={BROWSER_PLACE}>
+              <LibraryPanel />
+            </SheetPlace.Provider>
+            <View {...edge} accessibilityLabel="Browserbreite ziehen" style={[s.edge, web({ touchAction: 'none', cursor: 'ew-resize' })]} />
+          </View>
+        )}
       </View>
       {/* On a phone the bar floats over the bottom of the content (frosted glass needs something behind it to blur). */}
       {(!pagePanel || inAppTabs) && (
@@ -230,7 +230,7 @@ export function Shell({ page }: { page?: Tab } = {}) {
       )}
 
       {open && (
-        <View style={[s.overlay, docked ? { left: layout.detail ? browserW : 0, right: 0, bottom: bottomH, height: layout.height } : { top: menuBar ? MENU_BAR_H : 0, left: 0, right: 0, bottom: barClear }]} pointerEvents="box-none">
+        <View style={[s.overlay, docked ? { left: 0, right: layout.detail ? browserW : 0, bottom: bottomH, height: layout.height } : { top: menuBar ? MENU_BAR_H : 0, left: 0, right: 0, bottom: barClear }]} pointerEvents="box-none">
           <View style={docked ? s.dockRow : layout.center ? s.centerRow : s.modalRow} pointerEvents="box-none">
             {!docked && !layout.modeless && <Pressable style={layout.center ? s.backdropFill : s.backdrop} onPress={close} />}
             {(docked && !layout.detail) || layout.modeless ? <View style={{ flex: 1 }} pointerEvents="none" /> : null}
@@ -471,8 +471,8 @@ const s = StyleSheet.create({
   main: { flex: 1, minHeight: 0, minWidth: 0 },
   pageAccount: { position: 'absolute', top: 10, right: 12, zIndex: 6 },
   row: { flex: 1, flexDirection: 'row', minHeight: 0 },
-  browser: { backgroundColor: C.bg2, borderRightWidth: 1, borderRightColor: C.line },
-  edge: { position: 'absolute', top: 0, bottom: 0, right: -4, width: 8, zIndex: 25 },
+  browser: { backgroundColor: C.bg2, borderLeftWidth: 1, borderLeftColor: C.line },
+  edge: { position: 'absolute', top: 0, bottom: 0, left: -4, width: 8, zIndex: 25 },
   overlay: { position: 'absolute', zIndex: 30 },
   modalRow: { flex: 1, flexDirection: 'row' },
   dockRow: { flex: 1, flexDirection: 'row' },
