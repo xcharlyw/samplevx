@@ -91,3 +91,8 @@ export function browserWidth(winWidth: number, wanted?: number | null): number {
   if (wanted == null) return Math.max(280, Math.min(440, Math.round(winWidth * 0.29)));
   return Math.round(Math.max(BROWSER_MIN, Math.min(BROWSER_MAX, Math.round(winWidth * 0.5), wanted)));
 }
+
+/** Horizontal bounds of a docked sheet: the Library column sits at the right (Suno-Studio layout), so a detail panel stops at its left edge. */
+export function dockedBounds(detail: boolean, browserW: number): { left: number; right: number } {
+  return { left: 0, right: detail ? browserW : 0 };
+}

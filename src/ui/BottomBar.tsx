@@ -13,7 +13,7 @@ import { redo, selectedClipIds, setClipSelection, setState, undo, useStore } fro
 import { MAX_ZOOM, MIN_ZOOM } from './ArrangeView';
 import { commandById, isMac, toggleBrowser } from './commands';
 import { confirmDestructive } from './confirm';
-import { AutoIcon, Check, DrawIcon, LibraryIcon, PackIcon, Plus, LoopIcon, Metronome, MuteIcon, Copy, GridIcon, Mixer, More, Pencil, Redo, Scissors, Sparkle, TimelineIcon, Trash, Undo, Users, ZoomIn, ZoomOut } from './icons';
+import { AutoIcon, Check, Wave, DrawIcon, LibraryIcon, PackIcon, Plus, LoopIcon, Metronome, MuteIcon, Copy, GridIcon, Mixer, More, Pencil, Redo, Scissors, Sparkle, TimelineIcon, Trash, Undo, Users, ZoomIn, ZoomOut } from './icons';
 import { FEATURES } from '../lib/features';
 import { NATIVE_TABS, TABS, TAB_BAR_EXTRA, TAB_CAPTION, TAB_LABEL, tabOfState, type Tab } from '../lib/nativeTabs';
 import { applyTab } from '../lib/tabActions';
@@ -245,6 +245,7 @@ export function BottomBar({ pillOnly = false }: { pillOnly?: boolean } = {}) {
   const selection = useSelectionText();
   const [hint, setHint] = useState<string | null>(null);
   const vocalsOpen = useStore((st) => st.vocalsOpen);
+  const openPanel = useStore((st) => st.panel);
   const browserOpen = useStore((st) => st.browserOpen);
   const communityOpen = useStore((st) => st.panel === 'community');
   const unread = useSocial((st) => totalUnread(st));
@@ -268,6 +269,15 @@ export function BottomBar({ pillOnly = false }: { pillOnly?: boolean } = {}) {
   const redoBtn = t({ label: 'Wiederholen', caption: 'Vor', grow: true, cmd: 'redo', disabled: !canRedo, icon: (c, z) => <Redo size={z} color={c} />, onPress: redo });
   const zoomOut = t({ label: 'Herauszoomen', caption: 'Zoom −', grow: true, cmd: 'zoomOut', icon: (c, z) => <ZoomOut size={z} color={c} />, onPress: () => zoomBy(1 / 1.4) });
   const zoomIn = t({ label: 'Hineinzoomen', caption: 'Zoom +', grow: true, cmd: 'zoomIn', icon: (c, z) => <ZoomIn size={z} color={c} />, onPress: () => zoomBy(1.4) });
+
+  // Suno-Studio style strip at the bottom: effects, keyboard (the synth's keys) and the AI tools, each runs its command.
+  const run = (id: string) => () => commandById(id)?.run();
+  const stripTools = [
+    t({ label: 'Effekte', text: wide, cmd: 'devices', on: openPanel === 'devices', icon: (c, z) => <Wave size={z} color={c} />, onPress: run('devices') }),
+    t({ label: 'Keyboard', text: wide, cmd: 'instrument', on: openPanel === 'instrument', icon: (c, z) => <GridIcon size={z} color={c} />, onPress: run('instrument') }),
+    t({ label: 'AI Vocals', text: wide, cmd: 'vocals', on: vocalsOpen, icon: (c, z) => <Sparkle size={z} color={c} />, onPress: run('vocals') }),
+    t({ label: 'AI Arranger', text: wide, cmd: 'arranger', on: openPanel === 'arranger', icon: (c, z) => <Sparkle size={z} color={c} />, onPress: run('arranger') }),
+  ];
 
   const modes = [
     t({
@@ -435,6 +445,7 @@ export function BottomBar({ pillOnly = false }: { pillOnly?: boolean } = {}) {
             {undoBtn}
             {redoBtn}
           </Seg>
+          <Seg>{stripTools}</Seg>
           {arrange && <Seg>{modes}</Seg>}
           {clipTools.length > 0 && <Seg>{clipTools}</Seg>}
           {trackTools.length > 0 && <Seg>{trackTools}</Seg>}
