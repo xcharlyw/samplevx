@@ -5,9 +5,9 @@ import { C, font } from '../constants/theme';
 import { toggleTrackRecording } from '../lib/trackRecording';
 import { uploadFromDevice } from '../lib/deviceUpload';
 import { errorText, getState, setState, toast } from '../lib/store';
-import { addTrack, newProject } from './commands';
 import { Txt } from './kit';
 import { useAppDims } from './hooks';
+import { CREATE_MENU, type CreateShort } from '../lib/createMenu';
 import { radialLayout, type Anchor } from '../lib/radialMenu';
 import { NATIVE_TABS, TAB_BAR_EXTRA } from '../lib/nativeTabs';
 
@@ -28,25 +28,23 @@ interface Item {
   run: () => void;
 }
 
-const ITEMS: Item[] = [
-  { label: 'Neues Projekt', short: 'Projekt', hint: 'Leeres Projekt anlegen und öffnen', icon: '✚', run: () => void newProject() },
-  { label: 'Projekte öffnen', short: 'Projekte', hint: 'Alle Projekte, Kopien und Backups', icon: '☰', run: () => setState({ panel: 'projects' }) },
-  { label: 'Audio-Spur', short: 'Audio', hint: 'Neue Spur für Samples und Aufnahmen', icon: '≋', run: () => addTrack(false) },
-  {
+const DEFS: Record<CreateShort, Item> = {
+  Projekte: { label: 'Projekte öffnen', short: 'Projekte', hint: 'Alle Projekte, Kopien und Backups', icon: '☰', run: () => setState({ panel: 'projects' }) },
+  Import: {
     label: 'Sample importieren',
     short: 'Import',
     hint: 'Audio oder MIDI vom Gerät in die Library',
     icon: '⤓',
     run: () => void uploadFromDevice().catch((e) => toast(errorText(e), 'error')),
   },
-  { label: 'MIDI-Spur', short: 'MIDI', hint: 'Neue Spur für Noten und Instrumente', icon: '▤', run: () => addTrack(true) },
-  { label: 'AI Vocals', short: 'Vocals', hint: 'Vocals aus einem Text erzeugen', icon: '✦', run: () => setState({ panel: 'none', vocalsOpen: true }) },
-  { label: 'AI Songtext', short: 'Songtext', hint: 'Textideen für Hooks und Strophen', icon: '✎', run: () => setState({ panel: 'songtext' }) },
-  { label: 'Aufnehmen', short: 'Rec', hint: 'Aufnahme auf der gewählten Spur starten oder beenden', icon: '●', run: () => void toggleTrackRecording() },
-];
+  Vocals: { label: 'AI Vocals', short: 'Vocals', hint: 'Vocals aus einem Text erzeugen', icon: '✦', run: () => setState({ panel: 'none', vocalsOpen: true }) },
+  Songtext: { label: 'AI Songtext', short: 'Songtext', hint: 'Textideen für Hooks und Strophen', icon: '✎', run: () => setState({ panel: 'songtext' }) },
+  Rec: { label: 'Aufnehmen', short: 'Rec', hint: 'Aufnahme auf der gewählten Spur starten oder beenden', icon: '●', run: () => void toggleTrackRecording() },
+};
+const ITEMS: Item[] = CREATE_MENU.map((k) => DEFS[k]);
 
 /** These do not open a panel themselves, so the menu is closed for them. */
-const CLOSES_FIRST = new Set(['Neues Projekt', 'Sample importieren', 'Audio-Spur', 'MIDI-Spur', 'Aufnehmen']);
+const CLOSES_FIRST = new Set(['Sample importieren', 'Aufnehmen']);
 
 export function CreatePanel() {
   const { width, height } = useAppDims();
