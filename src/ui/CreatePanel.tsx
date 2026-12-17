@@ -2,9 +2,8 @@ import { useEffect } from 'react';
 import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C, font } from '../constants/theme';
-import { createMidiClipOnTrack } from '../lib/actions';
+import { toggleTrackRecording } from '../lib/trackRecording';
 import { uploadFromDevice } from '../lib/deviceUpload';
-import { trackKind } from '../lib/project';
 import { errorText, getState, setState, toast } from '../lib/store';
 import { addTrack, newProject } from './commands';
 import { Txt } from './kit';
@@ -20,15 +19,6 @@ export function setCreateAnchor(a: Anchor | null) {
   anchor = a;
 }
 
-/** A MIDI clip at the playhead: on the selected MIDI track, else on a new MIDI track. */
-function newMidiClip() {
-  const st = getState();
-  const sel = st.project.tracks.find((t) => t.id === st.selectedTrackId);
-  if (!sel || trackKind(sel) !== 'midi') addTrack(true);
-  const id = getState().selectedTrackId;
-  if (id) createMidiClipOnTrack(id);
-}
-
 interface Item {
   label: string;
   /** Short caption inside the round button. */
@@ -40,8 +30,8 @@ interface Item {
 
 const ITEMS: Item[] = [
   { label: 'Neues Projekt', short: 'Projekt', hint: 'Leeres Projekt anlegen und öffnen', icon: '✚', run: () => void newProject() },
-  { label: 'MIDI-Clip', short: 'Clip', hint: 'Leerer Clip am Cursor, öffnet den Piano Roll', icon: '♪', run: newMidiClip },
-  { label: 'AI Vocals', short: 'Vocals', hint: 'Vocals aus einem Text erzeugen', icon: '✦', run: () => setState({ panel: 'none', vocalsOpen: true }) },
+  { label: 'Projekte öffnen', short: 'Projekte', hint: 'Alle Projekte, Kopien und Backups', icon: '☰', run: () => setState({ panel: 'projects' }) },
+  { label: 'Audio-Spur', short: 'Audio', hint: 'Neue Spur für Samples und Aufnahmen', icon: '≋', run: () => addTrack(false) },
   {
     label: 'Sample importieren',
     short: 'Import',
@@ -49,15 +39,14 @@ const ITEMS: Item[] = [
     icon: '⤓',
     run: () => void uploadFromDevice().catch((e) => toast(errorText(e), 'error')),
   },
-  { label: 'Audio-Spur', short: 'Audio', hint: 'Neue Spur für Samples und Aufnahmen', icon: '≋', run: () => addTrack(false) },
   { label: 'MIDI-Spur', short: 'MIDI', hint: 'Neue Spur für Noten und Instrumente', icon: '▤', run: () => addTrack(true) },
-  { label: 'AI Arranger', short: 'Arranger', hint: 'Ein ganzes Arrangement planen lassen', icon: '◈', run: () => setState({ panel: 'arranger' }) },
+  { label: 'AI Vocals', short: 'Vocals', hint: 'Vocals aus einem Text erzeugen', icon: '✦', run: () => setState({ panel: 'none', vocalsOpen: true }) },
   { label: 'AI Songtext', short: 'Songtext', hint: 'Textideen für Hooks und Strophen', icon: '✎', run: () => setState({ panel: 'songtext' }) },
-  { label: 'Projekte öffnen', short: 'Projekte', hint: 'Alle Projekte, Kopien und Backups', icon: '☰', run: () => setState({ panel: 'projects' }) },
+  { label: 'Aufnehmen', short: 'Rec', hint: 'Aufnahme auf der gewählten Spur starten oder beenden', icon: '●', run: () => void toggleTrackRecording() },
 ];
 
 /** These do not open a panel themselves, so the menu is closed for them. */
-const CLOSES_FIRST = new Set(['Neues Projekt', 'Sample importieren', 'Audio-Spur', 'MIDI-Spur']);
+const CLOSES_FIRST = new Set(['Neues Projekt', 'Sample importieren', 'Audio-Spur', 'MIDI-Spur', 'Aufnehmen']);
 
 export function CreatePanel() {
   const { width, height } = useAppDims();
