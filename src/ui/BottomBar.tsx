@@ -241,13 +241,12 @@ export function BottomBar({ pillOnly = false }: { pillOnly?: boolean } = {}) {
   const hasSelectedTrack = useStore((s) => s.project.tracks.some((t) => t.id === s.selectedTrackId));
   const insets = useSafeAreaInsets();
   const small = useSmall();
-  const wide = useAppDims().width >= 1000;
+  const wide = useAppDims().width >= 900;
   const selection = useSelectionText();
   const [hint, setHint] = useState<string | null>(null);
   const vocalsOpen = useStore((st) => st.vocalsOpen);
   const openPanel = useStore((st) => st.panel);
   const browserOpen = useStore((st) => st.browserOpen);
-  const communityOpen = useStore((st) => st.panel === 'community');
   const unread = useSocial((st) => totalUnread(st));
   const mode: Mode = small ? 'phone' : 'desk';
   const arrange = view === 'arrange';
@@ -264,7 +263,6 @@ export function BottomBar({ pillOnly = false }: { pillOnly?: boolean } = {}) {
   const mixer = t({ label: 'Mixer', text: wide, grow: true, cmd: 'mixer', on: mixerOpen, icon: (c, z) => <Mixer size={z} color={c} />, onPress: () => setState((st) => ({ panel: st.panel === 'mixer' ? 'none' : 'mixer' })) });
   const arrBtn = t({ label: 'Arrangement', caption: small ? 'Arrange' : 'Arrangement', text: wide, grow: true, cmd: 'view', on: arrange, icon: (c, z) => <TimelineIcon size={z} color={c} />, onPress: () => switchView('arrange') });
   const sesBtn = t({ label: 'Session-Grid', caption: 'Session', text: wide, grow: true, cmd: 'view', on: !arrange, icon: (c, z) => <GridIcon size={z} color={c} />, onPress: () => switchView('session') });
-  const libBtn = t({ label: 'Library', text: wide, grow: true, cmd: 'browser', on: browserOpen, icon: (c, z) => <LibraryIcon size={z} color={c} />, onPress: toggleBrowser });
   const undoBtn = t({ label: 'Rückgängig', caption: 'Rückgängig', grow: true, cmd: 'undo', disabled: !canUndo, icon: (c, z) => <Undo size={z} color={c} />, onPress: undo });
   const redoBtn = t({ label: 'Wiederholen', caption: 'Vor', grow: true, cmd: 'redo', disabled: !canRedo, icon: (c, z) => <Redo size={z} color={c} />, onPress: redo });
   const zoomOut = t({ label: 'Herauszoomen', caption: 'Zoom −', grow: true, cmd: 'zoomOut', icon: (c, z) => <ZoomOut size={z} color={c} />, onPress: () => zoomBy(1 / 1.4) });
@@ -274,9 +272,10 @@ export function BottomBar({ pillOnly = false }: { pillOnly?: boolean } = {}) {
   const run = (id: string) => () => commandById(id)?.run();
   const stripTools = [
     t({ label: 'Effekte', text: wide, cmd: 'devices', on: openPanel === 'devices', icon: (c, z) => <Wave size={z} color={c} />, onPress: run('devices') }),
-    t({ label: 'Keyboard', text: wide, cmd: 'instrument', on: openPanel === 'instrument', icon: (c, z) => <GridIcon size={z} color={c} />, onPress: run('instrument') }),
+    t({ label: 'Keyboard', text: wide, cmd: 'keyboard', on: openPanel === 'keyboard', icon: (c, z) => <GridIcon size={z} color={c} />, onPress: run('keyboard') }),
     t({ label: 'AI Vocals', text: wide, cmd: 'vocals', on: vocalsOpen, icon: (c, z) => <Sparkle size={z} color={c} />, onPress: run('vocals') }),
-    t({ label: 'AI Arranger', text: wide, cmd: 'arranger', on: openPanel === 'arranger', icon: (c, z) => <Sparkle size={z} color={c} />, onPress: run('arranger') }),
+    t({ label: 'AI Arranger', text: wide, cmd: 'arranger', on: openPanel === 'arranger', icon: (c, z) => <Sparkle size={z} color={c} />, onPress: () => setState((st) => ({ panel: st.panel === 'arranger' ? 'none' : 'arranger' })) }),
+    t({ label: 'AI Songtext', text: wide, cmd: 'songtext', on: openPanel === 'songtext', icon: (c, z) => <Pencil size={z} color={c} />, onPress: () => setState((st) => ({ panel: st.panel === 'songtext' ? 'none' : 'songtext' })) }),
   ];
 
   const modes = [
@@ -435,11 +434,8 @@ export function BottomBar({ pillOnly = false }: { pillOnly?: boolean } = {}) {
     <HintCtx.Provider value={setHint}>
       <View style={[s.desk, { paddingBottom: 7 + insets.bottom }]}>
         <View style={s.dSide}>
-          {/* Library and Mixer toggle side by side; no Studio / Arrangement button (the arrangement is always there). */}
-          <Seg>
-            {libBtn}
-            {mixer}
-          </Seg>
+          {/* Library and Community are not down here (issue #214): Library and Community are at the top right. */}
+          <Seg>{mixer}</Seg>
           {FEATURES.session && <Seg>{arrBtn}{sesBtn}</Seg>}
           <Seg>
             {undoBtn}
@@ -449,11 +445,6 @@ export function BottomBar({ pillOnly = false }: { pillOnly?: boolean } = {}) {
           {arrange && <Seg>{modes}</Seg>}
           {clipTools.length > 0 && <Seg>{clipTools}</Seg>}
           {trackTools.length > 0 && <Seg>{trackTools}</Seg>}
-        </View>
-        <View style={s.dNav} accessibilityRole="tablist">
-          {navItems.filter((it) => it.tab === 'packs' || it.tab === 'community').map((it) => (
-            <DeskNavItem key={it.tab} item={it} wide={wide} />
-          ))}
         </View>
         <View style={[s.dSide, s.dSideEnd]}>
           <View style={s.status}>

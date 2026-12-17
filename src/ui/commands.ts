@@ -184,7 +184,8 @@ export const COMMANDS: Command[] = [
   { id: 'songtext', label: 'AI Songtext …', group: 'Erstellen', run: () => setState({ panel: 'songtext' }) },
   { id: 'notes', label: 'Session Notes …', group: 'Erstellen', run: () => setState({ panel: 'notes' }) },
   { id: 'melodyTrain', label: 'Melodie-Training …', group: 'Erstellen', run: () => setState({ panel: 'melodytrain' }) },
-  { id: 'vocals', label: 'AI Vocals …', group: 'Erstellen', run: () => setState({ vocalsOpen: true }) },
+  { id: 'vocals', label: 'AI Vocals …', group: 'Erstellen', run: () => setState((st) => ({ vocalsOpen: !st.vocalsOpen, panel: 'none' })) },
+  { id: 'keyboard', label: 'Keyboard', group: 'Ansicht', run: () => setState((st) => ({ panel: st.panel === 'keyboard' ? 'none' : 'keyboard', vocalsOpen: false })) },
 
   // Ansicht
   { id: 'view', label: 'Session / Arrangement umschalten', group: FEATURES.session ? 'Ansicht' : null, keys: FEATURES.session ? [{ keys: ['Tab'], shift: false }] : [], enabled: () => FEATURES.session, run: () => { engine.stop(); setState((st) => ({ view: st.view === 'arrange' ? 'session' : 'arrange', armedSampleId: null })); } },

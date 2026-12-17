@@ -33,8 +33,10 @@ describe('placement on a wide screen (Live layout)', () => {
     expect(placementFor('projects', 'full', win, true)).toEqual({ docked: false, width: 420, detail: false });
     // the export is a dialog in the middle
     expect(placementFor('export', 'full', win, true)).toEqual({ docked: false, width: 480, center: true, detail: false });
-    // the AI Arranger and the community leave the arrangement usable: docked on a phone, no backdrop on a wide screen
-    expect(placementFor('arranger', 'full', { width: 390, height: 800 }, false)).toEqual({ docked: true, width: 390, height: 496, detail: false });
+    // Songtext, Arranger and Keyboard are centred dialogs like AI Vocals; the community leaves the arrangement usable
+    expect(placementFor('arranger', 'full', win, true)).toEqual({ docked: false, width: 560, center: true, detail: false });
+    expect(placementFor('songtext', 'full', win, true)).toEqual({ docked: false, width: 560, center: true, detail: false });
+    expect(placementFor('keyboard', 'full', win, true)).toEqual({ docked: false, width: 720, center: true, detail: false });
     expect(placementFor('community', 'full', win, true)).toEqual({ docked: false, modeless: true, width: 420, detail: false });
     expect(placementFor('piano', 'full', { width: 390, height: 800 }, false)).toEqual({ docked: false, width: 390, detail: false });
     // a phone's mixer docks above the transport bar (its button stays reachable), and scales with the grip

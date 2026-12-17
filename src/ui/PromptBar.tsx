@@ -354,7 +354,9 @@ export function PromptBar() {
     // A phone with a panel open (e.g. the docked mixer) keeps its small arrangement free of floating buttons.
     if (small && panelOpen && !busy) return null;
     // On a phone the buttons stay round and small: wide pills covered the tracks and the session rows.
-    return small ? (
+    // Desktop: the bottom strip is the one entry to AI Vocals / Arranger / Songtext (issue #214), no floating duplicates.
+    if (!small) return busy ? <View style={[s.fab, { alignItems: 'flex-end' }]}><GeneratingStrip onCancel={cancel} /></View> : null;
+    return (
       <View style={[s.fab, { bottom: 10 + inset, alignItems: 'flex-end' }]}>
         {busy && <GeneratingStrip onCancel={cancel} />}
         {!panelOpen && (
@@ -371,23 +373,6 @@ export function PromptBar() {
             </Pressable>
           </View>
         )}
-      </View>
-    ) : (
-      <View style={[s.fab, { alignItems: 'flex-end', gap: 8 }]}>
-        {busy && <GeneratingStrip onCancel={cancel} />}
-        <View style={{ flexDirection: 'row', gap: 8 }}>
-          <Btn accessibilityLabel="AI Arranger" onPress={() => setState({ panel: 'arranger' })}>
-            <Sparkle size={16} />
-            AI Arranger
-          </Btn>
-          <Btn accessibilityLabel="AI Songtext" onPress={openSongtext}>
-            ✎ AI Songtext
-          </Btn>
-          <Btn kind="primary" accessibilityLabel={VOCAL.title} onPress={() => setOpen(true)}>
-            <Sparkle size={16} color={C.accentInk} />
-            {VOCAL.title}
-          </Btn>
-        </View>
       </View>
     );
   }
@@ -461,9 +446,11 @@ export function PromptBar() {
             <Txt style={s.badgeText}>BETA</Txt>
           </View>
           <Spacer />
-          <IconBtn onPress={() => setOpen(false)} accessibilityLabel="Schließen">
-            <Close size={16} />
-          </IconBtn>
+          <View style={{ flexShrink: 0 }}>
+            <IconBtn onPress={() => setOpen(false)} accessibilityLabel="Schließen">
+              <Close size={16} />
+            </IconBtn>
+          </View>
         </View>
         {busy && <GeneratingStrip onCancel={cancel} />}
         <ScrollView style={{ maxHeight: Math.round(Math.min(height * 0.66, height - inset - 200)) }} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
@@ -806,7 +793,7 @@ const s = StyleSheet.create({
     shadowOffset: { width: 0, height: 20 },
     elevation: 12,
   },
-  top: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 },
+  top: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBottom: 8 },
   badge: { borderWidth: 1, borderColor: '#ff4d7d', borderRadius: 999, paddingHorizontal: 6, paddingVertical: 1 },
   badgeText: { fontSize: 10, ...font(700), color: '#ff4d7d' },
   promptRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },

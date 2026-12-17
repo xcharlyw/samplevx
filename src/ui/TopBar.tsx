@@ -13,7 +13,7 @@ import { useEngine, usePlayhead, useSmall } from './hooks';
 import { NATIVE_TABS } from '../lib/nativeTabs';
 import { useSession } from '../lib/supabase';
 import { totalUnread, useSocial } from '../lib/social';
-import { Export, LibraryIcon, LoopIcon, Metronome, More, Play, Rewind, SelectArrow, Stop, Users } from './icons';
+import { Export, LibraryIcon, LoopIcon, Metronome, More, PackIcon, Play, Rewind, SelectArrow, Stop, Users } from './icons';
 import { Badge, IconBtn, Mono, Pill, PillGroup, Spacer, Txt, iconColor } from './kit';
 
 function Position({ small }: { small: boolean }) {
@@ -188,11 +188,12 @@ export function TopBar() {
             <LibraryIcon size={16} color={iconColor(browserOpen)} />
             <Txt style={browserOpen ? { color: C.accent } : undefined}>Library</Txt>
           </Pill>
-          <Pill accessibilityLabel="Exportieren" onPress={() => setState({ panel: 'export' })}>
-            <Export size={16} />
-            <Txt>Export</Txt>
+          {/* Export lives only in the Datei menu; Packs takes its place (issue #214). Community stays up here (Karl, 17 Dec); the bottom bar has none. */}
+          <Pill accessibilityLabel="Packs" onPress={() => setState((st) => ({ panel: st.panel === 'packs' ? 'none' : 'packs' }))}>
+            <PackIcon size={16} />
+            <Txt>Packs</Txt>
           </Pill>
-          <Pill accessibilityLabel="Community" onPress={() => setState({ panel: 'community' })}>
+          <Pill accessibilityLabel="Community" onPress={() => setState((st) => ({ panel: st.panel === 'community' ? 'none' : 'community' }))}>
             <Users size={16} />
             <Txt>Community</Txt>
             {unread > 0 && <Badge n={unread} />}
