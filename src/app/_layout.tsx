@@ -39,6 +39,8 @@ export default function RootLayout() {
             <NativeTabs.Trigger name="session" hidden />
             <NativeTabs.Trigger name="mixer" hidden />
             <NativeTabs.Trigger name="splice-callback" hidden />
+            <NativeTabs.Trigger name="privacy" hidden />
+            <NativeTabs.Trigger name="terms" hidden />
           </NativeTabs>
         }
       />
