@@ -119,7 +119,7 @@ export function TopBar() {
         <Txt style={[s.logo, { color: C.accent, paddingHorizontal: 0 }]}>{accent}</Txt>
       </Txt>
       <Pill style={small && sm.pill} accessibilityLabel="Projekte" onPress={() => setState({ panel: 'projects' })}>
-        <Txt numberOfLines={1} style={{ maxWidth: small ? 96 : 160 }}>
+        <Txt numberOfLines={1} style={{ maxWidth: small ? 64 : 160 }}>
           {project.name}
         </Txt>
         <More size={16} />
@@ -131,6 +131,13 @@ export function TopBar() {
           {/* With the system tab bar (iPhone) Library and Chat live there; the menu stays up here. */}
           <Pill style={sm.pill} accessibilityLabel="Menü" onPress={() => setState({ panel: 'menu' })}>
             <Txt style={{ fontSize: 16, lineHeight: 18 }}>☰</Txt>
+          </Pill>
+          <Pill style={sm.pill} accessibilityLabel="Sample-Library" onPress={() => setState((st) => ({ panel: st.panel === 'library' ? 'none' : 'library' }))}>
+            <LibraryIcon size={16} />
+          </Pill>
+          <Pill style={sm.pill} accessibilityLabel="Community" onPress={() => setState((st) => ({ panel: st.panel === 'community' ? 'none' : 'community' }))}>
+            <Users size={16} />
+            {unread > 0 && <Badge n={unread} />}
           </Pill>
           <Pill style={sm.pill} accessibilityLabel="Exportieren" onPress={() => setState({ panel: 'export' })}>
             <Export size={16} />

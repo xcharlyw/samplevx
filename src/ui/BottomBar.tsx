@@ -15,7 +15,7 @@ import { commandById, isMac, toggleBrowser } from './commands';
 import { confirmDestructive } from './confirm';
 import { AutoIcon, Check, Wave, DrawIcon, LibraryIcon, PackIcon, Plus, LoopIcon, Metronome, MuteIcon, Copy, GridIcon, Mixer, More, Pencil, Redo, Scissors, Sparkle, TimelineIcon, Trash, Undo, Users, ZoomIn, ZoomOut } from './icons';
 import { FEATURES } from '../lib/features';
-import { NATIVE_TABS, TABS, TAB_BAR_EXTRA, TAB_CAPTION, TAB_LABEL, tabOfState, type Tab } from '../lib/nativeTabs';
+import { BOTTOM_TABS, NATIVE_TABS, TABS, TAB_BAR_EXTRA, TAB_CAPTION, TAB_LABEL, tabOfState, type Tab } from '../lib/nativeTabs';
 import { applyTab } from '../lib/tabActions';
 import { totalUnread, useSocial } from '../lib/social';
 import { updateProject, setMetronome, getState } from '../lib/store';
@@ -297,6 +297,7 @@ export function BottomBar({ pillOnly = false }: { pillOnly?: boolean } = {}) {
   const metroOn = useStore((st) => st.metronome);
   const general = [
     t({ label: 'Mixer', cmd: 'mixer', on: mixerOpen, icon: (c, z) => <Mixer size={z} color={c} />, onPress: () => setState((st) => ({ panel: st.panel === 'mixer' ? 'none' : 'mixer' })) }),
+    t({ label: 'Keyboard', caption: 'Keyboard', cmd: 'keyboard', on: openPanel === 'keyboard', icon: (c, z) => <GridIcon size={z} color={c} />, onPress: run('keyboard') }),
     t({ label: 'Rückgängig', caption: 'Rückgängig', width: 86, disabled: !canUndo, icon: (c, z) => <Undo size={z} color={c} />, onPress: undo }),
     t({ label: 'Wiederholen', caption: 'Vor', disabled: !canRedo, icon: (c, z) => <Redo size={z} color={c} />, onPress: redo }),
     t({ label: 'Loop an / aus', caption: 'Loop', cmd: 'loop', on: loopOn, icon: (c, z) => <LoopIcon size={z} color={c} />, onPress: () => updateProject((p) => ({ ...p, loop: { ...p.loop, enabled: !p.loop.enabled } })) }),
@@ -345,7 +346,7 @@ export function BottomBar({ pillOnly = false }: { pillOnly?: boolean } = {}) {
         return <Users size={z} color={c} />;
     }
   };
-  const navItems = TABS.map((tab) => ({
+  const navItems = (small && !NATIVE_TABS ? BOTTOM_TABS : TABS).map((tab) => ({
     tab,
     label: TAB_LABEL[tab],
     caption: TAB_CAPTION[tab],

@@ -436,6 +436,7 @@ export function PromptBar() {
     <View style={[s.wrap, { width: boxW, left: (width - boxW) / 2, bottom: (small ? 8 : 12) + inset }]}>
       <View style={s.prompt}>
         <View style={s.top}>
+          <View style={s.topChips}>
           <Chip variant="solid">
             <Wave size={14} color="#111" />
             {`Spur: ${targetName}`}
@@ -445,9 +446,9 @@ export function PromptBar() {
           <View style={s.badge}>
             <Txt style={s.badgeText}>BETA</Txt>
           </View>
-          <Spacer />
+          </View>
           <View style={{ flexShrink: 0 }}>
-            <IconBtn onPress={() => setOpen(false)} accessibilityLabel="Schließen">
+            <IconBtn hitSlop={8} onPress={() => setOpen(false)} accessibilityLabel="Schließen">
               <Close size={16} />
             </IconBtn>
           </View>
@@ -793,7 +794,8 @@ const s = StyleSheet.create({
     shadowOffset: { width: 0, height: 20 },
     elevation: 12,
   },
-  top: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBottom: 8 },
+  top: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, marginBottom: 8 },
+  topChips: { flex: 1, minWidth: 0, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
   badge: { borderWidth: 1, borderColor: '#ff4d7d', borderRadius: 999, paddingHorizontal: 6, paddingVertical: 1 },
   badgeText: { fontSize: 10, ...font(700), color: '#ff4d7d' },
   promptRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
