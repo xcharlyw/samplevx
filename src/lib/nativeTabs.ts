@@ -12,6 +12,9 @@ export const NATIVE_TABS = Platform.OS === 'ios' && !(Platform as { isPad?: bool
 export type Tab = 'arrange' | 'library' | 'create' | 'packs' | 'community';
 export const TABS: Tab[] = ['arrange', 'library', 'create', 'packs', 'community'];
 
+/** The phone's in-app bottom bar (web, Android, iPad): no Library and no Community (both are at the top, issue #223). */
+export const BOTTOM_TABS: Tab[] = ['arrange', 'create', 'packs'];
+
 /** German label under the icon, and the accessibility label. */
 export const TAB_CAPTION: Record<Tab, string> = { arrange: 'Studio', library: 'Library', create: 'Erstellen', packs: 'Packs', community: 'Community' };
 export const TAB_LABEL: Record<Tab, string> = { arrange: 'Studio (Arrangement und Mixer)', library: 'Sample-Library', create: 'Erstellen', packs: 'Sample-Packs', community: 'Community' };

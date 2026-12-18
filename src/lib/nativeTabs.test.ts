@@ -23,3 +23,10 @@ describe('main tabs', () => {
     expect(PAGE_TABS).not.toContain('create');
   });
 });
+
+import { BOTTOM_TABS } from './nativeTabs';
+describe('BOTTOM_TABS (issue #223)', () => {
+  it('has no Library and no Community', () => {
+    expect(BOTTOM_TABS).toEqual(['arrange', 'create', 'packs']);
+  });
+});

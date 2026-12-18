@@ -93,3 +93,14 @@ describe('Library column on the right', () => {
     expect(dockedBounds(true, 0)).toEqual({ left: 0, right: 0 });
   });
 });
+
+describe('phone (issue #223)', () => {
+  const phone = { width: 390, height: 844 };
+  it('centres Songtext, Arranger, Keyboard and Export inside the screen', () => {
+    for (const p of ['songtext', 'arranger', 'keyboard', 'export']) {
+      const l = placementFor(p, 'full', phone, false);
+      expect(l.center).toBe(true);
+      expect(l.width).toBeLessThanOrEqual(phone.width - 24);
+    }
+  });
+});
