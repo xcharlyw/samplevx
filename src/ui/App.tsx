@@ -68,6 +68,7 @@ import { CallDock } from './CallDock';
 import { IncomingCall } from './IncomingCall';
 import { CommunityPanel } from './CommunityPanel';
 import { CreatePanel } from './CreatePanel';
+import { Onboarding } from './Onboarding';
 import { PacksPanel } from './PacksPanel';
 import { SongtextPanel } from './SongtextPanel';
 import { NotesPanel } from './NotesPanel';
@@ -265,6 +266,8 @@ export function Shell({ page }: { page?: Tab } = {}) {
           <CreatePanel />
         </View>
       )}
+
+      <Onboarding />
 
       {menuBar &&
         windows.map((w, i) => (
