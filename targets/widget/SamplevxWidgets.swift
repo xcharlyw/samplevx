@@ -7,7 +7,7 @@ import WidgetKit
 
 private let appGroup = "group.com.samplevx.app"
 private let lime = Color(red: 0.776, green: 1.0, blue: 0.239)
-private let background = Color(red: 0.051, green: 0.051, blue: 0.059)
+private let widgetBackground = Color(red: 0.051, green: 0.051, blue: 0.059)
 
 struct SnapshotEntry: TimelineEntry {
   let date: Date
@@ -51,9 +51,9 @@ private func link(_ target: String) -> URL { URL(string: "samplevxnative://?open
 private extension View {
   func widgetBg() -> some View {
     if #available(iOS 17.0, *) {
-      return AnyView(self.containerBackground(background, for: .widget))
+      return AnyView(self.containerBackground(widgetBackground, for: .widget))
     }
-    return AnyView(self.padding().background(background))
+    return AnyView(self.padding().background(widgetBackground))
   }
 }
 
@@ -130,8 +130,8 @@ struct QuickRecordView: View {
 
   private func tile(_ symbol: String, _ title: String) -> some View {
     VStack(spacing: 8) {
-      Image(systemName: symbol).font(.system(size: 30)).foregroundColor(background)
-      Text(title).font(.headline).foregroundColor(background)
+      Image(systemName: symbol).font(.system(size: 30)).foregroundColor(widgetBackground)
+      Text(title).font(.headline).foregroundColor(widgetBackground)
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .background(lime)
