@@ -18,7 +18,7 @@ export function stemKindOf(name: string): StemKind | undefined {
 
 /**
  * The part of the drums a file holds, when the drums were taken apart ("<tune> - Kick.wav", "- Clap + Snare", "- HiHats" from the
- * app's own split, or files from another tool such as Moises: Kick, Snare, Clap, Hi-Hat, Toms, Cymbals ...). undefined for a
+ * app's own split, or files from another tool such as Moises or the Colab import: Kick, Snare, Clap, Hi-Hat, Toms, Ride, Crash, Cymbals ...). undefined for a
  * normal stem or anything else.
  */
 export function drumPartLabel(name: string): string | undefined {
@@ -34,7 +34,9 @@ export function drumPartLabel(name: string): string | undefined {
   if (/snare/.test(base)) return 'Snare';
   if (/clap/.test(base)) return 'Clap';
   if (/\btoms?\b/.test(base)) return 'Toms';
-  if (/cymbal|\bride\b|crash/.test(base)) return 'Becken';
+  if (/\bride\b/.test(base)) return 'Ride';
+  if (/\bcrash/.test(base)) return 'Crash';
+  if (/cymbal/.test(base)) return 'Becken';
   if (/\bperc/.test(base)) return 'Perc';
   return undefined;
 }
