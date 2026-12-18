@@ -1,5 +1,5 @@
 # Compiles the iPhone app for the simulator (no signing, no upload): the check that the native code, including the local
-# MIDI module in modules/loopvx-midi, builds. Runs by hand, and when native configuration changes.
+# MIDI module in modules/loopvx-midi and the WidgetKit extension in targets/widget, builds. Runs by hand, and when native configuration changes.
 name: iOS compile check
 
 on:
@@ -7,6 +7,7 @@ on:
   push:
     paths:
       - 'modules/**'
+      - 'targets/**'
       - 'app.json'
       - '.github/workflows/ios-compile.yml'
 
