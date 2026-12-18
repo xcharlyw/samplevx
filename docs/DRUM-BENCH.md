@@ -58,7 +58,10 @@ by a lawyer. Before shipping DrumSep, the author would have to confirm that the 
 
 ## Next
 
-1. Run DrumSep on the benchmark and fill in its row:
+1. Run DrumSep on the benchmark and fill in its row. Easiest on a free Colab GPU:
+   [Open in Colab](https://colab.research.google.com/github/xcharlyw/samplevx/blob/claude/drum-bench-209/scripts/drum-bench/drumsep_colab.ipynb)
+   → Laufzeit → Laufzeittyp ändern → T4 GPU → Laufzeit → Alle ausführen (about 5 minutes); the last cell prints DrumSep and the DSP
+   split side by side. By hand (uses CUDA when torch sees it, else the CPU):
    ```bash
    node scripts/drum-bench.mjs --wav <dir>
    python scripts/drum-bench/run_drumsep.py model_drumsep.th <dir> <out>

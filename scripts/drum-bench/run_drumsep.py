@@ -4,6 +4,8 @@ Offline research tool for #209; nothing here ships with the app.
 
   python scripts/drum-bench/run_drumsep.py <model_drumsep.th> <wav dir> <out dir>
 
+Uses the NVIDIA GPU when torch sees one (Colab: scripts/drum-bench/drumsep_colab.ipynb), else the CPU.
+
 Class mapping onto the app's four parts: kick -> kick, snare -> clap (Clap + Snare), cymbals -> hat (hats + cymbals), toms -> perc.
 """
 import os
@@ -38,22 +40,23 @@ def load(path):
 
 def main(model_path, wav_dir, out_dir):
     torch.set_num_threads(os.cpu_count() or 1)
-    model = load(model_path).eval()
-    print("sources:", model.sources)
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    model = load(model_path).eval().to(device)
+    print("sources:", model.sources, "| device:", torch.cuda.get_device_name(0) if device == "cuda" else "cpu")
     total_audio = total_time = 0.0
     for case in sorted(os.listdir(wav_dir)):
         mix, sr = sf.read(os.path.join(wav_dir, case, "mix.wav"), dtype="float32", always_2d=True)
         x = torch.from_numpy(mix.T.copy())[None]
         t0 = time.time()
         with torch.no_grad():
-            y = apply_model(model, x, shifts=0, overlap=0.25, progress=False)[0]
+            y = apply_model(model, x, shifts=0, overlap=0.25, progress=False, device=device)[0].cpu()
         total_time += time.time() - t0
         total_audio += mix.shape[0] / sr
         os.makedirs(os.path.join(out_dir, case), exist_ok=True)
         for i, name in enumerate(model.sources):
             sf.write(os.path.join(out_dir, case, MAP[name] + ".wav"), y[i].numpy().T, sr, subtype="FLOAT")
         print(case, "done")
-    print(f"real-time factor on this CPU: {total_time / total_audio:.2f} ({total_time:.0f} s for {total_audio:.0f} s of audio)")
+    print(f"real-time factor on {device}: {total_time / total_audio:.2f} ({total_time:.0f} s for {total_audio:.0f} s of audio)")
 
 
 if __name__ == "__main__":
