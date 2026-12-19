@@ -8,6 +8,7 @@ import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-cont
 import { engine } from '../audio/engine';
 import { preparePageAudio } from '../audio/pageAudio';
 import { C, font } from '../constants/theme';
+import { resumeColabJob } from '../lib/colabRun';
 import { matchesKey } from '../lib/keymap';
 import { ensureStarterKit } from '../lib/starter';
 import { boot, dismissToast, getState, subscribeStore, setBrowserW, setState, toast, useStore } from '../lib/store';
@@ -403,6 +404,7 @@ export function App({ signedIn }: { signedIn?: ReactNode } = {}) {
     void Promise.all([boot(), getSession()]).then(async ([, s]) => {
       startSync();
       ensureStarterKit();
+      void resumeColabJob();
       // Signed in without a Drive grant: the connect step is the next thing to do. A deep link below still wins.
       // an e-mail account has no Google, so no Drive step
       if (s && isEmailOnlyUser(s.user)) {

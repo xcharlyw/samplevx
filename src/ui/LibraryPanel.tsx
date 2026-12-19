@@ -10,6 +10,7 @@ import { canPickFolder } from '../lib/folderPick';
 import type { DriveFile } from '../lib/drive';
 import { cancelStemSeparation, separateLibraryTune, startStemSeparation } from '../lib/stems';
 import { COLAB_NOTEBOOK_URL, importColabStems } from '../lib/colabImport';
+import { cancelColabJob, dismissColabJob, startColabFromDevice, startColabFromLibrary } from '../lib/colabRun';
 import { canSeparateLocally, stemModeFor } from '../lib/stemTexts';
 import { localEnv } from '../lib/stemsBrowser';
 import { tunesToSplit } from '../lib/stemTunes';
@@ -303,6 +304,9 @@ function StemsPlace({ query }: { query: string }) {
   const chosen = useStore((st) => st.stemMode);
   const [open, setOpen] = useState(false);
   const [colabName, setColabName] = useState('');
+  const colab = useStore((st) => st.colabJob);
+  const [colabPick, setColabPick] = useState(false);
+  const colabTunes = colabPick ? tunesToSplit(samples, query, 8) : [];
   const tunes = open || query ? tunesToSplit(samples, query, 8) : [];
   const env = localEnv();
   const mode = stemModeFor(chosen, env);
@@ -343,6 +347,65 @@ function StemsPlace({ query }: { query: string }) {
           ))}
         </View>
       )}
+      <View style={s.colab}>
+        <Txt style={[s.note, { color: C.text }]}>Mit Colab trennen (gratis, GPU)</Txt>
+        <Txt style={s.note}>
+          Die App lädt den Tune nach LOOPVX/Stems Export und öffnet das SampleVX-Notebook in Google Colab. Dort einmal „Alle ausführen“ (Strg+F9) drücken und Google Drive erlauben, dann kannst du Colab im Hintergrund lassen: Fortschritt und Stems (Drums, Bass, Synth + FX, Vocal und die Drum-Teile Kick, Snare, Toms, HiHats, Ride, Crash) kommen hierher.
+        </Txt>
+        {!colab && (
+          <View style={s.wrap}>
+            <Btn small kind="primary" accessibilityLabel="Tune aus der Library mit Colab trennen" onPress={() => setColabPick((o) => !o)}>
+              {colabPick ? 'Tune aus der Library ▴' : 'Tune aus der Library ▾'}
+            </Btn>
+            <Btn small accessibilityLabel="Tune vom Gerät mit Colab trennen" onPress={() => void startColabFromDevice()}>
+              Vom Gerät hochladen
+            </Btn>
+          </View>
+        )}
+        {!colab &&
+          colabPick &&
+          colabTunes.map((t) => (
+            <BrowserRow
+              key={t.id}
+              id={`c:${t.id}`}
+              title={t.name.replace(/\.[a-z0-9]{2,5}$/i, '')}
+              sub={t.folder ?? 'Library'}
+              glyph="✂"
+              color="#d8b45a"
+              selected={false}
+              onSelect={() => {
+                setColabPick(false);
+                void startColabFromLibrary(t);
+              }}
+            />
+          ))}
+        {!colab && colabPick && !colabTunes.length && <Txt style={s.note}>Kein Tune in der Library gefunden.</Txt>}
+        {colab && (
+          <View style={{ gap: 6 }}>
+            <Txt style={[s.note, { color: colab.failed ? C.danger : C.accent }]}>
+              „{colab.tune}“: {colab.line}
+            </Txt>
+            <View style={s.wrap}>
+              {colab.ready && !colab.failed && (
+                <Btn small kind="primary" accessibilityLabel="Colab öffnen" onPress={() => void Linking.openURL(COLAB_NOTEBOOK_URL)}>
+                  Colab öffnen ↗
+                </Btn>
+              )}
+              {colab.failed ? (
+                <Btn small accessibilityLabel="Colab-Meldung schließen" onPress={dismissColabJob}>
+                  Schließen
+                </Btn>
+              ) : (
+                colab.ready && (
+                  <Btn small accessibilityLabel="Colab-Auftrag abbrechen" onPress={() => void cancelColabJob()}>
+                    Abbrechen
+                  </Btn>
+                )
+              )}
+            </View>
+          </View>
+        )}
+      </View>
       <View style={s.colab}>
         <Txt style={[s.note, { color: C.text }]}>Aus Colab übernehmen</Txt>
         <Txt style={s.note}>
