@@ -69,3 +69,9 @@ by a lawyer. Before shipping DrumSep, the author would have to confirm that the 
    ```
    The script needs `torch`, `soundfile` and `demucs`. Its class mapping is snare → Clap + Snare, cymbals → HiHats, toms → Perc.
 2. A real-tune set (Charly's own stems) to check that the synthetic result carries over.
+
+## Splitting real tunes in Colab
+
+`scripts/colab/samplevx_stems.ipynb` is the production route Charly chose (#209): Demucs `htdemucs` for the stems, then `audio-separator` with
+`MDX23C-DrumSep-aufr33-jarredou.ckpt` for Kick / Snare / Toms / HiHats / Ride / Crash, saved into the runner's own `MyDrive/LOOPVX/Stems Export/<tune>/` under the app's
+names. The app's `drive.file` scope cannot see files Colab wrote, so they are picked once in Library → Stems → „Colab-Stems importieren“. The weights' licence is not stated.

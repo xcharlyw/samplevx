@@ -38,6 +38,10 @@ describe('colabTuneName', () => {
   it('takes the typed name first', () => {
     expect(colabTuneName(['Kirk_all_stems.zip'], '  Dark Desire ')).toBe('Dark Desire');
   });
+  it('takes the tune from files the notebook already named', () => {
+    expect(colabTuneName(['Kirk - The Clock - Kick.wav', 'Kirk - The Clock - Bass.wav'], '', now)).toBe('Kirk - The Clock');
+    expect(colabTuneName(['A - Kick.wav', 'B - Bass.wav'], '', now)).toBe('Colab-Import 18.12. 09:05');
+  });
   it('reads the ZIP or folder name, but not the generic uploaded_mix', () => {
     expect(colabTuneName(['Kirk - The Clock_all_stems.zip'], '', now)).toBe('Kirk - The Clock');
     expect(colabTuneName(['Kirk + seperation'], '', now)).toBe('Kirk');

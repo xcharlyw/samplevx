@@ -12,6 +12,9 @@ import { errorText, getState, removeSamples, setSamples, setState, toast } from 
 // or the WAVs themselves (on the iPhone through Files → Drive, folder "<song> + seperation") become the stems of one tune in
 // "Stems Export/<tune>". The rebuild then finds the drum parts there and does not split the drums itself.
 
+/** The SampleVX notebook (scripts/colab/samplevx_stems.ipynb) opened in Colab; it stores into LOOPVX/Stems Export/<tune>. */
+export const COLAB_NOTEBOOK_URL = 'https://colab.research.google.com/github/xcharlyw/samplevx/blob/main/scripts/colab/samplevx_stems.ipynb';
+
 interface Source {
   path: string;
   read: () => Promise<ArrayBuffer>;

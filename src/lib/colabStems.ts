@@ -47,6 +47,13 @@ const GENERIC = /^(uploaded[_ ]mix|mix|track|song|audio|stems?|export|separated|
 export function colabTuneName(sources: string[], typed: string, now = new Date()): string {
   const clean = (s: string) => s.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
   if (clean(typed)) return clean(typed);
+  // Files the SampleVX notebook stored are already named "<Tune> - <Stem>.wav" (the iPhone picker gives no folder name).
+  const named = sources.filter((src) => AUDIO.test(src)).map((src) => {
+    const stem = baseName(src).replace(/\.[a-z0-9]{2,5}$/i, '');
+    const at = stem.lastIndexOf(' - ');
+    return at > 0 && colabStemOf(src) ? clean(stem.slice(0, at)) : '';
+  });
+  if (named.length && named[0] && named.every((n) => n === named[0])) return named[0];
   for (const src of sources) {
     // A loose stem ("drums.wav") names no tune; a ZIP or folder may.
     if (AUDIO.test(src)) continue;
