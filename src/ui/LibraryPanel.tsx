@@ -1,5 +1,5 @@
 import { useContext, useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Linking, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { C, font } from '../constants/theme';
 import { engine } from '../audio/engine';
 import { auditionSample, placeSample, type AuditionInfo } from '../lib/actions';
@@ -9,6 +9,7 @@ import { listMidiFiles, loadDriveMidi, uploadFolder, uploadFromDevice } from '..
 import { canPickFolder } from '../lib/folderPick';
 import type { DriveFile } from '../lib/drive';
 import { cancelStemSeparation, separateLibraryTune, startStemSeparation } from '../lib/stems';
+import { COLAB_NOTEBOOK_URL, importColabStems } from '../lib/colabImport';
 import { canSeparateLocally, stemModeFor } from '../lib/stemTexts';
 import { localEnv } from '../lib/stemsBrowser';
 import { tunesToSplit } from '../lib/stemTunes';
@@ -301,6 +302,7 @@ function StemsPlace({ query }: { query: string }) {
   const samples = useStore((st) => st.samples);
   const chosen = useStore((st) => st.stemMode);
   const [open, setOpen] = useState(false);
+  const [colabName, setColabName] = useState('');
   const tunes = open || query ? tunesToSplit(samples, query, 8) : [];
   const env = localEnv();
   const mode = stemModeFor(chosen, env);
@@ -341,6 +343,28 @@ function StemsPlace({ query }: { query: string }) {
           ))}
         </View>
       )}
+      <View style={s.colab}>
+        <Txt style={[s.note, { color: C.text }]}>Aus Colab übernehmen</Txt>
+        <Txt style={s.note}>
+          Stems und Drum-Teile aus dem SampleVX-Colab-Notebook (Demucs + DrumSep): es legt sie in deinem Drive unter LOOPVX/Stems Export/Name des Tunes ab. Hier den Ordner öffnen und alle Dateien wählen (iPhone: Dateien → Google Drive); eine ZIP geht auch. „Aufbau nachbauen“ nimmt dann diese Drum-Teile.
+        </Txt>
+        <Chip variant="ghost" accessibilityLabel="Colab-Notebook öffnen" onPress={() => void Linking.openURL(COLAB_NOTEBOOK_URL)}>
+          Colab-Notebook öffnen ↗
+        </Chip>
+        <View style={s.wrap}>
+          <TextInput
+            value={colabName}
+            onChangeText={setColabName}
+            placeholder="Name des Tunes"
+            placeholderTextColor={C.dim}
+            accessibilityLabel="Name des Tunes für den Colab-Import"
+            style={s.colabName}
+          />
+          <Btn small disabled={status !== null} accessibilityLabel="Colab-Stems importieren" onPress={() => void importColabStems(colabName)}>
+            Colab-Stems importieren
+          </Btn>
+        </View>
+      </View>
     </View>
   );
 }
@@ -364,4 +388,6 @@ const s = StyleSheet.create({
   place: { padding: 10, gap: 10 },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' },
   note: { ...font(400), fontSize: 12, color: C.muted, lineHeight: 17 },
+  colab: { gap: 6, paddingTop: 10, borderTopWidth: 1, borderTopColor: C.line },
+  colabName: { flex: 1, minWidth: 140, height: 30, borderRadius: 6, borderWidth: 1, borderColor: C.line, backgroundColor: C.panel, paddingHorizontal: 8, color: C.text, ...font(400), fontSize: 12.5, outlineWidth: 0 },
 });

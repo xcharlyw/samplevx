@@ -124,6 +124,17 @@ export async function pickFile(type: string | string[] = '*/*'): Promise<{ name:
   return { name: picked.name, data: await blob.arrayBuffer() };
 }
 
+/** Several files picked at once; each is read only when asked, so big stems are not all in memory together. */
+export async function pickFiles(type: string | string[] = '*/*'): Promise<{ name: string; size?: number; read: () => Promise<ArrayBuffer> }[]> {
+  const result = await DocumentPicker.getDocumentAsync({ type, multiple: true });
+  if (result.canceled) return [];
+  return result.assets.map((picked) => ({
+    name: picked.name,
+    size: picked.size,
+    read: async () => (picked.file ?? (await (await fetch(picked.uri)).blob())).arrayBuffer(),
+  }));
+}
+
 /** The raw audio file, for uploading to Drive. */
 export async function readSampleData(sample: Sample): Promise<ArrayBuffer> {
   const blob = await tx<Blob | undefined>('readonly', (st) => st.get(sample.id));

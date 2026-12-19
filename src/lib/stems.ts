@@ -90,7 +90,7 @@ async function stemDir(tune: string) {
 }
 
 /** One tempo for all stems: from the name, else measured on the drums (the clearest rhythm). */
-async function oneTempo(added: Sample[]) {
+export async function oneTempo(added: Sample[]) {
   if (added[0]?.bpm) return;
   const drums = added.find((x) => /- Drums\./.test(x.name)) ?? added.find((x) => x.category !== 'vocal');
   if (drums && (await autoDetectTempos([drums]))) {

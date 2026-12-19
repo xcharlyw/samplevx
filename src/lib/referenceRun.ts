@@ -208,7 +208,7 @@ export async function rebuildWithOriginalStems(folder: string): Promise<{ sectio
   for (const s of parts) perStem.push({ sample: s, kind: 'part', label: drumPartLabel(s.name)!, levels: await levelsOf(s) });
   const sections = structureFromStems(merged);
   if (!sections.length) throw new Error('Der Tune ist zu kurz für einen Aufbau.');
-  const ORDER = ['Drums', 'Kick', 'Top Loop', 'Clap + Snare', 'Snare', 'Clap', 'HiHats', 'Toms', 'Becken', 'Perc', 'Bass', 'Synth + FX', 'Keys', 'Gitarre', 'Vocal'];
+  const ORDER = ['Drums', 'Kick', 'Top Loop', 'Clap + Snare', 'Snare', 'Clap', 'HiHats', 'Toms', 'Ride', 'Crash', 'Becken', 'Perc', 'Bass', 'Synth + FX', 'Keys', 'Gitarre', 'Vocal'];
   const rank = (l: string) => (ORDER.indexOf(l) < 0 ? ORDER.length : ORDER.indexOf(l));
   perStem.sort((a, b) => rank(a.label) - rank(b.label));
   const names: string[] = [];

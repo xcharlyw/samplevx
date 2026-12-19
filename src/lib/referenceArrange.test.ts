@@ -106,4 +106,9 @@ describe('drum part files', () => {
     expect(drumPartLabel('What Is Love - Synth + FX.mp3')).toBeUndefined();
     expect(drumPartLabel('What Is Love.wav')).toBeUndefined();
   });
+  it('keeps ride and crash apart (two tracks in the rebuild)', () => {
+    expect(drumPartLabel('Tune - Ride.wav')).toBe('Ride');
+    expect(drumPartLabel('Tune - Crash.wav')).toBe('Crash');
+    expect(drumPartLabel('Tune - Cymbals.wav')).toBe('Becken');
+  });
 });
