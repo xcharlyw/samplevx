@@ -62,6 +62,8 @@ export interface AppState {
   sheetScale: number;
   /** What a running stem separation is doing (shown in the Library), null when none runs. */
   stemStatus: string | null;
+  /** A stem separation handed to Google Colab (Library → Stems → Mit Colab trennen), null when none is open. */
+  colabJob: { tune: string; line: string; ready: boolean; failed?: boolean } | null;
   /** where stems are separated (Library → Stems): null = the device's default (browser on a computer, server elsewhere) */
   stemMode: 'browser' | 'server' | null;
   /** The progress card of a long export (0..1), null when none runs. */
@@ -155,6 +157,7 @@ let state: AppState = {
   sheetSize: 'full',
   sheetScale: 1,
   stemStatus: null,
+  colabJob: null,
   stemMode: null,
   exportProgress: null,
   libraryJump: null,

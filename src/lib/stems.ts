@@ -32,6 +32,33 @@ export async function separateTune(file: { name: string; data?: ArrayBuffer; dri
   const tune = tuneName(file.name);
 
   onStep('upload');
+  const { tuneDir, sourceId } = await uploadTuneSource(file, tune);
+
+  onStep('separate');
+  const res = await fetch(STEMS_ENDPOINT, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}`, ...(await elevenHeaders()) },
+    body: JSON.stringify({ fileId: sourceId, folderId: tuneDir.id, name: tune, accessToken: await driveAccessToken() }),
+  });
+  if (!res.ok) throw new Error(serverErrorText(res.status, await res.text().catch(() => ''), 'Stem-Trennung fehlgeschlagen'));
+  const { stems } = (await res.json()) as { stems: { id: string; name: string; stem: string; size: number }[] };
+
+  const added: Sample[] = [];
+  for (const stem of byStemOrder(stems)) {
+    onStep('download', stem.stem);
+    const sample = stemSample(file.name, stem);
+    const ext = (/\.([a-z0-9]{2,5})$/i.exec(stem.name)?.[1] ?? 'mp3').toLowerCase();
+    await storeSampleAudio(sample, await download(stem.id), ext);
+    added.push(sample);
+    setSamples([...getState().samples.filter((x) => x.id !== sample.id), sample]);
+  }
+
+  await oneTempo(added);
+  return added;
+}
+
+/** The tune in a new Drive folder LOOPVX/Stems Export/<tune>: copied inside Drive when the app can see it, else the bytes uploaded. */
+export async function uploadTuneSource(file: { name: string; data?: ArrayBuffer; driveId?: string }, tune = tuneName(file.name)): Promise<{ tuneDir: { id: string }; sourceId: string }> {
   const tuneDir = await stemDir(tune);
   const meta = { name: file.name, parents: [tuneDir.id], appProperties: { loopvx: 'stem-source' } };
   // A tune the app can see is copied inside Drive. Otherwise the bytes on this device are uploaded.
@@ -59,27 +86,7 @@ export async function separateTune(file: { name: string; data?: ArrayBuffer; dri
     uploaded = await uploadLarge(meta, new Uint8Array(data), mimeOf(file.name));
   }
 
-  onStep('separate');
-  const res = await fetch(STEMS_ENDPOINT, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}`, ...(await elevenHeaders()) },
-    body: JSON.stringify({ fileId: uploaded.id, folderId: tuneDir.id, name: tune, accessToken: await driveAccessToken() }),
-  });
-  if (!res.ok) throw new Error(serverErrorText(res.status, await res.text().catch(() => ''), 'Stem-Trennung fehlgeschlagen'));
-  const { stems } = (await res.json()) as { stems: { id: string; name: string; stem: string; size: number }[] };
-
-  const added: Sample[] = [];
-  for (const stem of byStemOrder(stems)) {
-    onStep('download', stem.stem);
-    const sample = stemSample(file.name, stem);
-    const ext = (/\.([a-z0-9]{2,5})$/i.exec(stem.name)?.[1] ?? 'mp3').toLowerCase();
-    await storeSampleAudio(sample, await download(stem.id), ext);
-    added.push(sample);
-    setSamples([...getState().samples.filter((x) => x.id !== sample.id), sample]);
-  }
-
-  await oneTempo(added);
-  return added;
+  return { tuneDir, sourceId: uploaded.id };
 }
 
 /** A new folder LOOPVX/Stems Export/<tune> in Drive. */
